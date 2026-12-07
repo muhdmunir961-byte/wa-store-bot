@@ -47,16 +47,21 @@ function checkAuth(req, res) {
   return true;
 }
 
-// Template yang boleh dihantar via /template. No-arg: welcome, menu,
-// orderFormat, closing. Ambil objek: paymentReceived, orderSuccess.
-// orderFailed ambil (order, note).
-const TEMPLATE_NAMES = ['welcome', 'menu', 'orderFormat', 'closing', 'paymentReceived', 'orderSuccess', 'orderFailed'];
+// Template JUALAN yang boleh dihantar via /template (semua tentang jualan).
+// No-arg: welcome, menu, katalog, orderFormat, closing, admin.
+// promo(text): args.text atau string. harga(game, items): args.game + args.items.
+// bayar / cekOrder / paymentReceived / orderSuccess ambil objek order.
+// orderFailed ambil (order, note). outOfStock ambil nama produk.
+const TEMPLATE_NAMES = ['welcome', 'menu', 'katalog', 'promo', 'harga', 'orderFormat', 'bayar', 'cekOrder', 'paymentReceived', 'orderSuccess', 'orderFailed', 'outOfStock', 'admin', 'closing'];
 
 function renderTemplate(name, args) {
   if (!TEMPLATE_NAMES.includes(name)) throw new Error(`template tak wujud: ${name}`);
   const fn = T[name];
   if (name === 'orderFailed') return fn(args && args.order ? args.order : args, args && args.note);
-  if (name === 'paymentReceived' || name === 'orderSuccess') return fn(args || {});
+  if (name === 'promo') return fn(args && args.text !== undefined ? args.text : (typeof args === 'string' ? args : ''));
+  if (name === 'harga') return fn(args && args.game ? args.game : '', args && args.items ? args.items : []);
+  if (name === 'outOfStock') return fn(args && args.product ? args.product : (typeof args === 'string' ? args : ''));
+  if (name === 'bayar' || name === 'cekOrder' || name === 'paymentReceived' || name === 'orderSuccess') return fn(args || {});
   return fn();
 }
 

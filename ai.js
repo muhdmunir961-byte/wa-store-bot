@@ -121,7 +121,9 @@ function parseAction(text) {
 
 // FULL CONTROL agent
 // tools: { scrapeTarget: async (url, target) => ({ text }), saveData: (collection, data) => ({ ok, id, total }) }
-// opts: { isOwner: boolean, userId: string }
+// opts: { isOwner: boolean, userId: string, extraContext: string }
+// extraContext: bahasa jawapan + memory grup/per-user (dari data/ai-memory.json)
+// + follow-up reply-to-AI — supaya AI ingat walau proses restart.
 async function runAgent(userText, tools, opts = {}) {
   const isOwner = !!opts.isOwner;
   const userId = opts.userId || 'default';
@@ -134,6 +136,7 @@ async function runAgent(userText, tools, opts = {}) {
   const messages = [
     { role: 'system', content: aiDefaults.systemPrompt },
     ...(history ? [{ role: 'user', content: `Konteks sebelum ini:\n${history}` }] : []),
+    ...(opts.extraContext ? [{ role: 'user', content: opts.extraContext }] : []),
     { role: 'user', content: userText },
   ];
 

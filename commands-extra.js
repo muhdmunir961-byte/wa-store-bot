@@ -950,6 +950,26 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     return true;
   }
 
+  // ===== .bahasa — bahasa default grup untuk .ai (ms / id / en) =====
+  // Mana-mana member boleh set (per-grup, simpan data/settings.json groupLang).
+  // .ai auto-detect bahasa soalan dulu; kalau tak dapat bezakan, guna default ni.
+  if (cmd === 'bahasa') {
+    const LM = require('./lang-memory');
+    const arg = (args[0] || '').toLowerCase();
+    if (!arg) {
+      const cur = LM.getGroupLang(from);
+      await reply(`Bahasa grup sekarang: ${cur} (${LM.LANG_NAME[cur]})\n\nTukar: .bahasa ms | .bahasa id | .bahasa en\n.ai jawab ikut bahasa soalan kau dulu — default ni guna bila tak dapat bezakan (BM vs Indonesia banyak perkataan sama).`);
+      return true;
+    }
+    if (!['ms', 'id', 'en'].includes(arg)) {
+      await reply('Bahasa tak sah. Guna: .bahasa ms | .bahasa id | .bahasa en');
+      return true;
+    }
+    LM.setGroupLang(from, arg);
+    await reply(`Bahasa grup ditukar ke ${arg} (${LM.LANG_NAME[arg]}).\n.ai akan jawab dalam bahasa ni bila soalan tak jelas bahasanya.`);
+    return true;
+  }
+
   // ===== .fitur (300-command registry) =====
   if (cmd === 'fitur' || cmd === 'features') {
     const page = parseInt(args[0], 10) || 1;

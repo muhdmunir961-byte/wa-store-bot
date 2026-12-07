@@ -149,7 +149,7 @@ const REGISTRY = [
   E('jurusan', 'Student', 'pick', 'JURUSAN', null),
   E('kota', 'Indo', 'pick', 'KOTA', null),
   E('negara', 'Info', 'pick', 'NEGARA', null),
-  E('bahasa', 'Student', 'text', null, null, 'Bahasa Melayu, Bahasa Indonesia, English — bot boleh translate semua dengan .translate <teks>.'),
+  // 'bahasa' dah jadi command sebenar (.bahasa ms|id|en) dalam commands-extra.js — bukan registry lagi.
   E('universiti', 'Student', 'pick', 'UNIVERSITI', null),
   E('beasiswa', 'Student', 'text', null, null, 'Beasiswa: cari info beasiswa terkini di portal universiti kau, dan taip .tugasan untuk jejak tarikh tutup.'),
 ];

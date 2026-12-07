@@ -29,6 +29,7 @@ const X = require('./commands-extra');
 const X1 = require('./extras');
 const X2 = require('./extras2');
 const customAi = require('./custom-ai');
+const LM = require('./lang-memory'); // bahasa + both memory + reply-to-AI tracking
 const MUSE_BRIDGE = process.env.MUSE_BRIDGE !== 'false'; // default ON: .ai dijawab Muse (merlyn) via queue bridge
 // Foto terakhir setiap grup — untuk .ai baca foto tadi (foto dihantar dulu, .ai kemudian)
 const lastImage = new Map(); // jid -> { buffer, mime, at }
@@ -135,9 +136,10 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
       await sock.sendMessage(from, { text: parts.join('\n') }, { quoted: msg });
       return true;
     }
-    // text (default)
-    await sock.sendMessage(from, { text: text || 'ok.' }, { quoted: msg });
-    return true;
+    // text (default) — pulangkan mesej yang dihantar supaya caller boleh
+    // track ID dia (reply-to-AI: user reply mesej ni = follow-up .ai).
+    const sent = await sock.sendMessage(from, { text: text || 'ok.' }, { quoted: msg });
+    return sent;
   } catch (e) {
     try { await fallback(); } catch {}
     return true;
@@ -150,7 +152,9 @@ prefix: ${config.prefix} - bot open, semua orang boleh guna
 arahan:
 ${config.prefix}help - tunjuk menu ini
 ${config.prefix}ping - test bot hidup ke tak
-${config.prefix}katalog - katalog kyra store
+${config.prefix}katalog - katalog topup game Meyrn (jualan)
+${config.prefix}promo - promo hari ini
+${config.prefix}bahasa [ms|id|en] - bahasa default grup (taip .bahasa saja untuk tengok)
 ${config.prefix}scarp <url> - scrape semua (tajuk, harga & deskripsi)
 ${config.prefix}scarp <url> <target> - scrape target saja
 ${config.prefix}scarp <url> <target> dynamic - guna browser (untuk web JS berat)
@@ -163,6 +167,8 @@ ${config.prefix}play <lagu> - main lagu penuh terus dalam WA (audio, max 50MB)
 ${config.prefix}ai <soalan> - AI full control: boleh jawab, boleh scrape sendiri bila perlu
   contoh: ${config.prefix}ai berapa harga di https://example.com/produk/123 ?
   foto: hantar foto dengan caption ${config.prefix}ai baca foto ni - AI akan baca foto tu
+  reply: reply mesej jawapan AI untuk follow-up (tak perlu taip .ai lagi)
+  bahasa: AI jawab ikut bahasa soalan (BM / Indonesia / English) atau .bahasa grup
 ${config.prefix}sites - senarai website yang dah dikonfigurasi
 ${config.prefix}menu - menu store
 ${config.prefix}order - format order
@@ -202,49 +208,8 @@ ${config.prefix}scarp https://example.com/produk/123 .product-price
 ${config.prefix}scarp https://example.com/produk/123 harga dynamic
 `;
 
-// Katalog Kyra Store — senarai dari mesej contoh yang Kjj kongsi 2026-11-25,
-// dalam gaya minimal (teks biasa saja). Edit senarai ini dalam config.js
-// kalau item bertambah / berubah; jangan letak harga di sini.
-const KATALOG_TEXT = `catalogue - kyra store
-- am prem
-- app editing
-- app stream
-- cara topup
-- cn season
-- create akun
-- create sq
-- dm ganda
-- dm ml
-- format canva
-- format create sq
-- format gift
-- format kebsos
-- format ml
-- format rt
-- format sl
-- free fire
-- freya m8
-- genshin impact
-- gift charisma
-- gift item
-- joki fish it
-- kebsos tiktok
-- kebsos yt
-- mcgg
-- pay
-- po granger
-- po lylia
-- promo dm
-- pubg
-- redfinger
-- robux usn
-- roomtour
-- skin valentine
-- spotify
-- starlight
-
-happy shopping
-charm - kyra store`;
+// Katalog jualan Meyrn — dari templates.js (tpl.katalog), semua tentang
+// jualan saja. Katalog lama "Kyra Store" dah DIBUANG (kedai lain, bukan Meyrn).
 
 // .play / .yt body — dipisah jadi fungsi supaya queue boleh panggil dia
 // (processQueue panggil doPlaySong untuk lagu seterusnya dalam queue).
@@ -387,6 +352,19 @@ async function start() {
       const q = text.replace(/@\d+/g, '').trim();
       if (q) text = `${config.prefix}ai ${q}`;
     }
+    // Reply-to-AI: user reply-quote jawapan AI bot -> follow-up .ai, dengan
+    // jawapan sebelum ni sebagai konteks. Hanya kalau quoted mesej tu mesej
+    // jawapan AI (tracked dalam data/ai-replies.json) — reply ke mesej bot
+    // lain (.menu, .play, audio) TAK trigger. Kalau user taip command
+    // (.play dll) masa reply, command tu jalan macam biasa.
+    let followUpCtx = null;
+    {
+      const prev = LM.isReplyToAi(ctxInfo, sock.user?.id || '');
+      if (prev) {
+        followUpCtx = `Soalan sebelum ini: ${prev.q}\nJawapan AI sebelum ini: ${prev.a}`;
+        if (!text.startsWith(config.prefix) && text.trim()) text = `${config.prefix}ai ${text.trim()}`;
+      }
+    }
     // Foto tanpa caption: simpan senyap untuk .ai baca foto tadi (grup authorized saja)
     if (imageMsg && !text.startsWith(config.prefix) && groups.isAuthorized(from)) {
       try {
@@ -518,7 +496,7 @@ async function start() {
       }
 
       if (cmd === 'katalog' || cmd === 'catalogue') {
-        await reply(KATALOG_TEXT);
+        await reply(tpl.katalog());
         return;
       }
 
@@ -662,7 +640,8 @@ async function start() {
             if (!buf || buf.length > 5 * 1024 * 1024) { await reply('Foto terlalu besar / gagal download. Cuba foto bawah 5MB.'); return; }
             await reply('baca foto sekejap...');
             const v = await askVision(buf, mime, question);
-            await reply(v.text);
+            const sentV = await reply(v.text);
+            try { if (sentV && sentV.key && sentV.key.id) LM.trackAiReply(sentV.key.id, question, v.text); LM.recordAiExchange(from, sender, question, v.text); } catch {}
             return;
           } catch (e) { await reply(`baca foto gagal: ${e.message}`); return; }
         }
@@ -713,33 +692,58 @@ async function start() {
           } finally { if (vid) vid.cleanup(); }
           return;
         }
+        // ---- Bahasa + both memory: detect bahasa soalan, jawab bahasa sama;
+        // konteks = memory grup (10) + per-user (6) + follow-up reply-to-AI.
+        const aiLang = LM.detectLang(question, LM.getGroupLang(from));
+        const aiCtx = LM.getAiContext(from, sender);
+        const langLine = LM.LANG_LINE[aiLang];
+        const ctxParts = [];
+        if (followUpCtx) ctxParts.push(followUpCtx);
+        if (aiCtx) ctxParts.push(aiCtx);
+        const ctxText = ctxParts.join('\n\n');
+        const bridgeQuestion = `${langLine}\n${ctxText ? `Konteks:\n${ctxText}\n\n` : ''}Soalan: ${question}`;
+        // Rekod jawapan AI: track mesej ID (untuk reply-to-AI) + memory.
+        const recordAnswer = (sent, answerText) => {
+          try {
+            if (sent && sent.key && sent.key.id) LM.trackAiReply(sent.key.id, question, answerText);
+            LM.recordAiExchange(from, sender, question, answerText);
+          } catch {}
+        };
         // ---- Muse bridge: .ai dijawab merlyn (Muse) via queue ----
         if (MUSE_BRIDGE) {
           await reply('tanya merlyn dulu, sekejap...');
-          const qid = await museBridge.enqueue(question, from, sender);
+          const qid = await museBridge.enqueue(bridgeQuestion, from, sender);
           const ans = await museBridge.waitForAnswer(qid, 120000);
-          if (ans) { await deliverBridgeAnswer(sock, from, msg, ans); return; }
+          if (ans) {
+            const sent = await deliverBridgeAnswer(sock, from, msg, ans);
+            if (sent && sent.key && sent.key.id) recordAnswer(sent, ans.text || ans.caption || '');
+            else if (ans.type === 'text') LM.recordAiExchange(from, sender, question, ans.text || '');
+            return;
+          }
           await reply('merlyn lambat sikit, cuba fallback AI...');
         }
         // Custom AI fallback (batch 9): Muse bridge -> custom OpenAI-compatible
         // -> Gemini -> Groq -> OpenRouter. Key tak pernah dilog/tunjuk.
-        const customAns = await customAi.askCustom(question).catch(() => null);
-        if (customAns) { await reply(customAns); return; }
+        const customAns = await customAi.askCustom(question, `${langLine}${ctxText ? `\nKonteks perbualan sebelum ini:\n${ctxText}` : ''}`).catch(() => null);
+        if (customAns) { const sent = await reply(customAns); recordAnswer(sent, customAns); return; }
         // Full control hanya untuk owner (lihat config/ai-default.js).
         // isOwner dah dikira kat atas guna sender (participant dalam grup).
         await reply('fikir sekejap...');
         const result = await runAgent(
           question,
           { scrapeTarget, saveData },
-          { isOwner, userId: from }
+          { isOwner, userId: from, extraContext: `${langLine}${ctxText ? `\n${ctxText}` : ''}` }
         );
-        await reply(result.text);
+        const sentFinal = await reply(result.text);
+        recordAnswer(sentFinal, result.text);
         return;
       }
 
       // ---- Digiflazz store ----
       if (cmd === 'menu') { await reply(tpl.menu()); return; }
       if (cmd === 'order') { await reply(tpl.orderFormat()); return; }
+      if (cmd === 'promo') { await reply(tpl.promo(args.join(' '))); return; }
+      if (cmd === 'admin') { await reply(tpl.admin()); return; }
 
       if (cmd === 'games') {
         if (!digiflazz.configured()) { await reply('Digiflazz belum setup. Isi DIGIFLAZZ_USERNAME + DIGIFLAZZ_API_KEY dalam .env'); return; }
