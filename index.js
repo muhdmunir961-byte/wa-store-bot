@@ -565,13 +565,9 @@ async function start() {
         // panel (gambar + tajuk) + audio mp3 + video mp4, semua main dalam WA.
         const songQ = question.replace(/^(nak|tolong|minta|bagi|mainkan|putarkan|carikan)\s+/i, '').replace(/^(lagu|song|musik|music)\s+/i, '').trim();
         if (/lagu|song|musik|music|nyanyi|preview|play|yt\b|oliviarodrigo|olivia/i.test(question) && songQ) {
-          const hub = 'https://muhdmunir961-byte.github.io/merlyn-playground/';
-          const og = path.join(__dirname, '..', 'merlyn-playground-hub', 'og.png');
-          const cap = `🎵 ${songQ}\nPanel lagu — tap play bawah ni, main terus dalam WhatsApp.\n\n▶ Main Canvas:\n${hub}`;
-          try {
-            if (fs.existsSync(og)) await sock.sendMessage(from, { image: fs.readFileSync(og), caption: cap }, { quoted: msg });
-            else await reply(cap);
-          } catch {}
+          // Munn 2026-12-07: JANGAN hantar link panel dalam .ai lagu —
+          // terus hantar audio + video saja.
+          await reply(`🎵 cari "${songQ}" dulu, sekejap...`);
           let res = null;
           try {
             res = await playSong(songQ);
