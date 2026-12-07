@@ -406,23 +406,32 @@ async function start() {
         return;
       }
 
-      // ---- .panel / .main : panel macam approval card, ada butang Main ----
-      // WA tak boleh run canvas DALAM bubble — butang ni buka canvas dalam
-      // browser (popup panel tu dalam screenshot kau tu card Muse, bukan WA).
-      // Ini panel paling dekat dalam WA: kad interaktif + butang CTA.
+      // ---- .panel / .main : kad panel Merlyn Playground ----
+      // InteractiveMessage Baileys gagal ("Invalid media type", 2026-12-07),
+      // jadi panel = gambar OG + caption + link. WA tak boleh run canvas
+      // DALAM bubble — tap link tu buka canvas dalam browser.
       if (cmd === 'panel' || cmd === 'main') {
         const hub = 'https://muhdmunir961-byte.github.io/merlyn-playground/';
-        const { proto } = require('@whiskeysockets/baileys');
-        const panel = proto.Message.InteractiveMessage.create({
-          body: { text: 'Merlyn Preview Hub\n176 canvas games + retro arcade + soundboard viral.\nTap butang bawah untuk main terus.' },
-          footer: { text: 'Merlyn • toko meyrn' },
-          header: { title: '🎮 Merlyn Playground', subtitle: 'Canvas • Arcade • Sound', hasMediaAttachment: false },
-          nativeFlowMessage: { buttons: [
-            { name: 'cta_url', buttonParamsJson: JSON.stringify({ display_text: '▶ Main Canvas', url: hub }) },
-            { name: 'cta_url', buttonParamsJson: JSON.stringify({ display_text: '🎵 Soundboard', url: 'https://maximilianfeix.github.io/plinkfx/' }) },
-          ] },
-        });
-        await sock.sendMessage(from, { interactiveMessage: panel }, { quoted: msg });
+        const caption = '🎮 Merlyn Playground\n176 canvas games + retro arcade + soundboard viral.\n\nTap butang bawah untuk main.';
+        const og = path.join(__dirname, '..', 'merlyn-playground-hub', 'og.png');
+        try {
+          // Panel dengan BUTANG dalam grup — template buttons (hydrated).
+          // Ni paling dekat dengan popup Allow/Deny tu dalam WA.
+          const img = fs.existsSync(og) ? fs.readFileSync(og) : { url: hub + 'og.png' };
+          await sock.sendMessage(from, {
+            image: img, caption, footer: 'Merlyn • toko meyrn',
+            templateButtons: [
+              { index: 1, urlButton: { displayText: '▶ Main Canvas', url: hub } },
+              { index: 2, urlButton: { displayText: '🎵 Soundboard', url: 'https://maximilianfeix.github.io/plinkfx/' } },
+              { index: 3, quickReplyButton: { displayText: '🎵 Play Lagu', id: '.play oliviarodrigo the cure' } },
+            ],
+          }, { quoted: msg });
+        } catch (e) {
+          // Kalau butang tak jalan, fallback kad gambar + link biasa.
+          const cap2 = caption + '\n\n▶ Main Canvas:\n' + hub + '\n\n🎵 Soundboard:\nhttps://maximilianfeix.github.io/plinkfx/';
+          if (fs.existsSync(og)) await sock.sendMessage(from, { image: fs.readFileSync(og), caption: cap2 }, { quoted: msg });
+          else await reply(cap2);
+        }
         return;
       }
 
