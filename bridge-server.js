@@ -22,7 +22,7 @@ function send(res, code, obj) { res.writeHead(code, { 'Content-Type': 'applicati
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (SECRET && req.headers['x-bridge-secret'] !== SECRET) { send(res, 401, { error: 'bad_bridge_secret' }); return; }
-  if (req.method === 'GET' && url.pathname === '/health') return send(res, 200, { ok: true, pending: read(QUEUE_FILE, []).filter((x) => x.status === 'pending').length });
+  if (req.method === 'GET' && (url.pathname === '/health' || url.pathname === '/')) return send(res, 200, { ok: true, pending: read(QUEUE_FILE, []).filter((x) => x.status === 'pending').length });
   if (req.method === 'POST' && url.pathname === '/queue') {
     const b = await body(req);
     if (!b.question) return send(res, 400, { error: 'question required' });
