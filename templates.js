@@ -11,13 +11,28 @@ Topup game murah, proses 1-5 minit lepas bayar.
 Taip .menu untuk menu, .games untuk senarai game.`;
 
 const menu = () => `${STORE} - menu utama
+TOPUP
 1. Topup game - .topup <game> <pack> <id> [zone]
 2. Harga / promo - .harga <game> [pack]
 3. Cek pesanan - .status <ref>
-4. Admin - DM owner
+4. Bayar resit - foto resit caption .bayar <ref>
+5. Senarai game - .games
+
+AI / MERLYN
+6. Tanya AI - .ai <soalan> / tag @merlyn
+7. Baca foto - foto caption .ai baca foto ni
+8. Preview lagu - .ai preview <lagu>
+9. Scrape web - .scarp <url> [target]
+10. Cari / berita - .cari <soalan> / .berita <topik>
+
+LAIN
+11. ID kau - .id
+12. Ping - .ping
+13. Admin - DM owner
 
 Contoh: .topup ml 86 12345678 1234
-Contoh: .harga ml 86 sekarang`;
+Contoh: .harga ml 86 sekarang
+Contoh: .ai preview the cure`;
 
 const orderFormat = () => `Format order
 Nama:
