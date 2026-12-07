@@ -8,8 +8,11 @@
 // command ni dan guna preview 30 saat iTunes saja.
 //
 // Cara kerja (ikut plugin YouTube Audio Player Kashiwada-MultiDevice):
-//   cari -> yt-dlp audio-only -> convert ke Opus -> hantar sebagai audio
+//   cari -> yt-dlp audio-only -> convert ke MP3 -> hantar sebagai audio
 //   (bukan voice note ptt, tapi audio biasa supaya nampak player muzik)
+//   MP3, bukan Opus: Opus dari yt-dlp kadang keluar "This audio is no
+//   longer available" bila tap dalam WA (2026-12-07, Olivia 5:14) —
+//   MP3 (audio/mpeg) jauh lebih stabil dimainkan WhatsApp.
 // Had: max 50MB, max durasi ~10 minit, 1 download pada satu masa,
 // fail temp dipadam lepas hantar (finally).
 //
@@ -73,7 +76,7 @@ async function downloadAudio(url) {
   const outTpl = path.join(TMP_DIR, 'audio.%(ext)s');
   await run(YTDLP, [
     '-f', 'bestaudio', '--no-playlist', '--no-warnings',
-    '-x', '--audio-format', 'opus',
+    '-x', '--audio-format', 'mp3',
     '--max-filesize', '50M',
     '-o', outTpl, url,
   ], 180000);

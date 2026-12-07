@@ -381,7 +381,11 @@ async function start() {
         let res = null;
         try {
           res = await playSong(q);
-          await sock.sendMessage(from, { audio: fs.readFileSync(res.file), mimetype: 'audio/ogg; codecs=opus', ptt: false }, { quoted: msg });
+          await sock.sendMessage(from, { audio: fs.readFileSync(res.file), mimetype: 'audio/mpeg', ptt: false }, { quoted: msg });
+          // Tunggu upload betul-betul siap sebelum padam fail temp —
+          // WhatsApp linked device kadang fail "no longer available"
+          // kalau fail dipadam terlalu cepat.
+          await new Promise((r) => setTimeout(r, 5000));
           await reply(`${res.title}${res.uploader ? ` - ${res.uploader}` : ''}\n${res.url}`);
         } catch (e) {
           if (e.tooBig) { await reply(`Lagu ni terlalu besar (${e.sizeMB}MB > 50MB), tak boleh hantar sebagai audio.\nLink: ${e.url || ''}`); return; }
