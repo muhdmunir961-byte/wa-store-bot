@@ -26,8 +26,17 @@ async function getLyrics(query) {
   const url = `https://lrclib.net/api/search?track_name=${encodeURIComponent(track)}${artist ? `&artist_name=${encodeURIComponent(artist)}` : ''}`;
   const res = await fetch(url, { signal: AbortSignal.timeout(15000) });
   if (!res.ok) throw new Error('carian lirik gagal, cuba lagi');
-  const list = await res.json();
-  const hit = (list || []).find((x) => x.plainLyrics) || (list || [])[0];
+  let list = await res.json();
+  let hit = (list || []).find((x) => x.plainLyrics) || (list || [])[0];
+  // Fallback: carian umum ?q= — tangkap "lover girl laufey" (tajuk+artis sebaris, tanpa " - ")
+  // sebab track_name="lover girl laufey" tak match tajuk sebenar "Lover Girl".
+  if (!hit) {
+    const res2 = await fetch(`https://lrclib.net/api/search?q=${encodeURIComponent(query)}`, { signal: AbortSignal.timeout(15000) });
+    if (res2.ok) {
+      list = await res2.json();
+      hit = (list || []).find((x) => x.plainLyrics) || (list || [])[0];
+    }
+  }
   if (!hit) throw new Error(`lirik "${query}" tak jumpa`);
   const lyrics = hit.plainLyrics || hit.syncedLyrics || '';
   if (!lyrics) throw new Error(`lirik "${query}" tak ada teks`);
