@@ -406,6 +406,26 @@ async function start() {
         return;
       }
 
+      // ---- .panel / .main : panel macam approval card, ada butang Main ----
+      // WA tak boleh run canvas DALAM bubble — butang ni buka canvas dalam
+      // browser (popup panel tu dalam screenshot kau tu card Muse, bukan WA).
+      // Ini panel paling dekat dalam WA: kad interaktif + butang CTA.
+      if (cmd === 'panel' || cmd === 'main') {
+        const hub = 'https://muhdmunir961-byte.github.io/merlyn-playground/';
+        const { proto } = require('@whiskeysockets/baileys');
+        const panel = proto.Message.InteractiveMessage.create({
+          body: { text: 'Merlyn Preview Hub\n176 canvas games + retro arcade + soundboard viral.\nTap butang bawah untuk main terus.' },
+          footer: { text: 'Merlyn • toko meyrn' },
+          header: { title: '🎮 Merlyn Playground', subtitle: 'Canvas • Arcade • Sound', hasMediaAttachment: false },
+          nativeFlowMessage: { buttons: [
+            { name: 'cta_url', buttonParamsJson: JSON.stringify({ display_text: '▶ Main Canvas', url: hub }) },
+            { name: 'cta_url', buttonParamsJson: JSON.stringify({ display_text: '🎵 Soundboard', url: 'https://maximilianfeix.github.io/plinkfx/' }) },
+          ] },
+        });
+        await sock.sendMessage(from, { interactiveMessage: panel }, { quoted: msg });
+        return;
+      }
+
       if (cmd === 'katalog' || cmd === 'catalogue' || cmd === 'catalog') {
         await reply(KATALOG_TEXT);
         return;
