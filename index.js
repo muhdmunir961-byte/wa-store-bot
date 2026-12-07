@@ -178,6 +178,9 @@ async function start() {
     auth: state,
     logger: pino({ level: 'silent' }),
     browser: ['WA Scraper Bot', 'Chrome', '1.0.0'],
+    // Link preview terus dalam WA: Baileys generate preview card (tajuk + gambar)
+    // dari URL — perlukan link-preview-js (dah install).
+    generateHighQualityLinkPreview: true,
   });
 
   sock.ev.on('creds.update', saveCreds);
