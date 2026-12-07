@@ -23,7 +23,7 @@ const groups = require('./groups');
 const { askVision } = require('./vision');
 const payment = require('./payment');
 const museBridge = require('./muse-bridge');
-const { playSong, previewSong } = require('./play');
+const { playSong, playVideo, previewSong } = require('./play');
 const MUSE_BRIDGE = process.env.MUSE_BRIDGE !== 'false'; // default ON: .ai dijawab Muse (merlyn) via queue bridge
 // Foto terakhir setiap grup — untuk .ai baca foto tadi (foto dihantar dulu, .ai kemudian)
 const lastImage = new Map(); // jid -> { buffer, mime, at }
@@ -585,13 +585,25 @@ async function start() {
               await reply(`${pv.title}${pv.artist ? ` - ${pv.artist}` : ''}\npreview 30 saat — main terus dalam WA\nLagu penuh: ${pv.trackViewUrl || ''}`);
             } catch { await reply(`tak jumpa lagu "${songQ}" — cuba .play ${songQ}`); }
           } finally { if (res) res.cleanup(); }
-          // Video mp4 preview kalau ada fail khas (contoh: olivia-preview.mp4)
+          // Video FULL mp4 + details sumber (macam "see details"):
+          // tajuk, channel, durasi, saiz, link YouTube asal dia ambil.
+          let vid = null;
           try {
-            const vid = path.join(__dirname, 'data', 'out', 'olivia-preview.mp4');
-            if (/olivia/i.test(songQ) && fs.existsSync(vid)) {
-              await sock.sendMessage(from, { video: fs.readFileSync(vid), caption: 'Olivia Rodrigo - the cure (video preview)', mimetype: 'video/mp4' }, { quoted: msg });
-            }
-          } catch {}
+            vid = await playVideo(songQ);
+            const mins = vid.duration ? `${Math.floor(vid.duration / 60)}:${String(Math.floor(vid.duration % 60)).padStart(2, '0')}` : '-';
+            const details = [
+              `📺 ${vid.title}`,
+              `Channel: ${vid.uploader || '-'}`,
+              `Durasi: ${mins} • Saiz: ${(vid.size / 1048576).toFixed(1)}MB`,
+              `Sumber: YouTube`,
+              `${vid.url}`,
+            ].join('\n');
+            await sock.sendMessage(from, { video: fs.readFileSync(vid.file), caption: details, mimetype: 'video/mp4' }, { quoted: msg });
+            await new Promise((r) => setTimeout(r, 5000));
+          } catch (e) {
+            // Video penuh gagal / terlalu besar — bagi link YouTube je.
+            if (res) await reply(`Video penuh tak dapat dihantar (${e.message}).\nLagu audio kat atas tu dah main terus dalam WA.\nVideo penuh: ${res.url}`);
+          } finally { if (vid) vid.cleanup(); }
           return;
         }
         // ---- Muse bridge: .ai dijawab merlyn (Muse) via queue ----

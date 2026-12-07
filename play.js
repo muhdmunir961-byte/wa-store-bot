@@ -110,6 +110,38 @@ async function playSong(query) {
   }
 }
 
+// Download VIDEO penuh (mp4, max 480p supaya bawah 50MB) — untuk .ai nak lagu:
+// bot hantar audio penuh + video penuh, dengan details sumber (tajuk, channel,
+// YouTube URL, durasi) dalam caption — macam "see details".
+async function downloadVideo(url) {
+  fs.mkdirSync(TMP_DIR, { recursive: true });
+  const outTpl = path.join(TMP_DIR, 'video.%(ext)s');
+  await run(YTDLP, [
+    '-f', 'bestvideo[height<=480]+bestaudio/best[height<=480]/best',
+    '--merge-output-format', 'mp4', '--no-playlist', '--no-warnings',
+    '--max-filesize', '50M',
+    '-o', outTpl, url,
+  ], 300000);
+  const files = fs.readdirSync(TMP_DIR).filter((f) => f.startsWith('video.'));
+  if (!files.length) throw new Error('download video gagal');
+  const file = path.join(TMP_DIR, files[0]);
+  const size = fs.statSync(file).size;
+  if (size > MAX_BYTES) { cleanup(file); const e = new Error('too big'); e.tooBig = true; e.sizeMB = (size / 1048576).toFixed(1); throw e; }
+  if (size === 0) { cleanup(file); throw new Error('download video gagal — fail kosong'); }
+  return { file, size };
+}
+
+// Cari + download video penuh (mp4). Return { title, url, uploader, duration, file, size, cleanup }.
+async function playVideo(query) {
+  const info = await searchVideo(query);
+  if (info.duration && info.duration > MAX_DURATION_S) {
+    const e = new Error('too long'); e.tooLong = true; e.url = info.url; e.title = info.title;
+    e.minutes = Math.round(info.duration / 60); throw e;
+  }
+  const dl = await downloadVideo(info.url);
+  return { title: info.title, url: info.url, uploader: info.uploader, duration: info.duration, file: dl.file, size: dl.size, cleanup: () => cleanup(dl.file) };
+}
+
 // Fallback legal: preview rasmi 30 saat dari iTunes Search API.
 // Return { kind:'preview', title, artist, previewUrl, trackViewUrl }.
 async function previewSong(query) {
@@ -128,4 +160,4 @@ async function previewSong(query) {
   };
 }
 
-module.exports = { playSong, previewSong, MAX_BYTES };
+module.exports = { playSong, playVideo, previewSong, MAX_BYTES };
