@@ -54,13 +54,33 @@ function cleanup(file) {
   try { if (fs.existsSync(TMP_DIR) && fs.readdirSync(TMP_DIR).length === 0) fs.rmdirSync(TMP_DIR); } catch {}
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// YouTube kadang hiccup sekejap (rate-limit / network) — retry sendiri 2x
+// sebelum bagi error kat user. Jangan suruh user buat apa-apa.
 async function searchVideo(query) {
-  const out = await run(YTDLP, ['--flat-playlist', '--dump-single-json', '--no-playlist', '--no-warnings', `ytsearch5:${query}`], 60000);
+  let out = '';
+  let lastErr = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      out = await run(YTDLP, ['--flat-playlist', '--dump-single-json', '--no-playlist', '--no-warnings', `ytsearch5:${query}`], 60000);
+      break;
+    } catch (e) { lastErr = e; if (attempt < 3) await sleep(3000); }
+  }
+  if (!out) throw lastErr || new Error('lagu tak jumpa di YouTube');
   const info = JSON.parse(out);
   const entry = (info.entries || [])[0];
   if (!entry || !entry.url) throw new Error('lagu tak jumpa di YouTube');
   const videoUrl = String(entry.url).startsWith('http') ? entry.url : `https://www.youtube.com/watch?v=${entry.id}`;
-  const metaOut = await run(YTDLP, ['--dump-single-json', '--no-playlist', '--no-warnings', videoUrl], 60000);
+  let metaOut = '';
+  lastErr = null;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      metaOut = await run(YTDLP, ['--dump-single-json', '--no-playlist', '--no-warnings', videoUrl], 60000);
+      break;
+    } catch (e) { lastErr = e; if (attempt < 3) await sleep(3000); }
+  }
+  if (!metaOut) throw lastErr || new Error('lagu tak jumpa di YouTube');
   const meta = JSON.parse(metaOut);
   if (!meta || !meta.webpage_url) throw new Error('lagu tak jumpa di YouTube');
   return {
