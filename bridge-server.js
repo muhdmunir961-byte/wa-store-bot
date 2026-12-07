@@ -8,6 +8,9 @@
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+// Bridge v2: jawapan boleh objek {type:'text'|'image'|'file'|'link', ...} —
+// normalize ikut muse-bridge.js (string lama -> {type:'text'}).
+const { normalizeAnswer } = require('./muse-bridge');
 const DATA = path.join(__dirname, 'data');
 const QUEUE_FILE = path.join(DATA, 'muse-queue.json');
 const ANSWERS_FILE = path.join(DATA, 'muse-answers.json');
@@ -39,8 +42,10 @@ const server = http.createServer(async (req, res) => {
   if (req.method === 'POST' && url.pathname === '/answer') {
     const b = await body(req);
     if (!b.id || !b.answer) return send(res, 400, { error: 'id + answer required' });
+    const norm = normalizeAnswer(b.answer);
+    if (!norm) return send(res, 400, { error: 'answer tidak sah' });
     const a = read(ANSWERS_FILE, []);
-    a.push({ id: b.id, answer: b.answer, at: new Date().toISOString() });
+    a.push({ id: b.id, answer: norm, at: new Date().toISOString() });
     write(ANSWERS_FILE, a);
     const q = read(QUEUE_FILE, []);
     const it = q.find((x) => x.id === b.id);

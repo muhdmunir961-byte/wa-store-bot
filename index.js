@@ -1,5 +1,7 @@
 // index.js — Bot WhatsApp (Baileys) + scraping
 require('dotenv').config();
+const fs = require('fs');
+const path = require('path');
 const qrcode = require('qrcode-terminal');
 const pino = require('pino');
 const {
@@ -24,6 +26,63 @@ const museBridge = require('./muse-bridge');
 const MUSE_BRIDGE = process.env.MUSE_BRIDGE !== 'false'; // default ON: .ai dijawab Muse (merlyn) via queue bridge
 // Foto terakhir setiap grup — untuk .ai baca foto tadi (foto dihantar dulu, .ai kemudian)
 const lastImage = new Map(); // jid -> { buffer, mime, at }
+
+// Bridge v2 — hantar jawapan merlyn ikut type: text / image / file / link.
+// ans datang dari museBridge.waitForAnswer (dah normalize). Return true kalau dah hantar.
+async function deliverBridgeAnswer(sock, from, msg, ans) {
+  if (!ans) return false;
+  const text = ans.text || ans.caption || '';
+  const fallback = async () => {
+    const parts = [];
+    if (text) parts.push(text);
+    if (ans.url) parts.push(ans.url);
+    if (ans.filePath) parts.push(`fail: ${ans.filePath}`);
+    await sock.sendMessage(from, { text: parts.join('\n') || 'merlyn dah jawab, tapi fail tak dapat dihantar.' }, { quoted: msg });
+  };
+  try {
+    if (ans.type === 'image') {
+      const caption = (ans.caption || ans.text || '').slice(0, 1024);
+      if (ans.url && /^https?:\/\//i.test(ans.url)) {
+        await sock.sendMessage(from, { image: { url: ans.url }, caption }, { quoted: msg });
+        return true;
+      }
+      const file = museBridge.resolveAnswerFile(ans);
+      if (file) {
+        await sock.sendMessage(from, { image: fs.readFileSync(file), caption }, { quoted: msg });
+        return true;
+      }
+      await fallback();
+      return true;
+    }
+    if (ans.type === 'file') {
+      const file = museBridge.resolveAnswerFile(ans);
+      if (file) {
+        await sock.sendMessage(from, {
+          document: fs.readFileSync(file),
+          fileName: ans.filename || path.basename(file),
+          mimetype: ans.mimetype || 'application/octet-stream',
+          caption: (ans.caption || ans.text || '').slice(0, 1024),
+        }, { quoted: msg });
+        return true;
+      }
+      await fallback();
+      return true;
+    }
+    if (ans.type === 'link') {
+      const parts = [];
+      if (text) parts.push(text);
+      if (ans.url) parts.push(ans.url);
+      await sock.sendMessage(from, { text: parts.join('\n') }, { quoted: msg });
+      return true;
+    }
+    // text (default)
+    await sock.sendMessage(from, { text: text || 'ok.' }, { quoted: msg });
+    return true;
+  } catch (e) {
+    try { await fallback(); } catch {}
+    return true;
+  }
+}
 
 const HELP_TEXT = `${config.botName}
 prefix: ${config.prefix} - bot open, semua orang boleh guna
@@ -379,7 +438,7 @@ async function start() {
           await reply('tanya merlyn dulu, sekejap...');
           const qid = await museBridge.enqueue(question, from, sender);
           const ans = await museBridge.waitForAnswer(qid, 120000);
-          if (ans) { await reply(ans); return; }
+          if (ans) { await deliverBridgeAnswer(sock, from, msg, ans); return; }
           await reply('merlyn lambat sikit, cuba fallback AI...');
         }
         // Full control hanya untuk owner (lihat config/ai-default.js).
