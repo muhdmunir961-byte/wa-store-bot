@@ -159,14 +159,23 @@ async function start() {
     const from = msg.key.remoteJid;
     const sender = msg.key.participant || from;
     // Owner check: normalisasi JID — Baileys kadang bagi 6014...:12@s.whatsapp.net
-    // atau @lid (participantAlt ada nombor phone sebenar). Banding digit saja.
+    // atau @lid (2255...@lid, nombor phone disembunyi). Banding digit saja.
     const normDigits = (j) => String(j || '').split(':')[0].split('@')[0].replace(/\D/g, '');
     const ownerDigits = normDigits(config.ownerNumber);
-    const senderAlt = msg.key.participantAlt || '';
-    const isOwner = !!ownerDigits && (normDigits(sender) === ownerDigits || normDigits(senderAlt) === ownerDigits || normDigits(from) === ownerDigits);
+    let senderAlt = msg.key.participantAlt || '';
+    let isOwner = !!ownerDigits && (normDigits(sender) === ownerDigits || normDigits(senderAlt) === ownerDigits || normDigits(from) === ownerDigits);
     const isGroup = from.endsWith('@g.us');
     // NO DM: bot hanya layan grup. DM di-ignore senyap, tak reply.
     if (!isGroup) return;
+    // LID resolve: sender @lid -> cari nombor phone sebenar dalam groupMetadata
+    // participants ada {id: '6014...@s.whatsapp.net', lid: '2255...@lid'}
+    if (String(sender).endsWith('@lid') && !isOwner) {
+      try {
+        const meta = await sock.groupMetadata(from);
+        const p = (meta.participants || []).find((x) => x.lid === sender || x.id === sender);
+        if (p?.id) { senderAlt = p.id; isOwner = normDigits(p.id) === ownerDigits; }
+      } catch {}
+    }
     const inner = msg.message.viewOnceMessageV2?.message || msg.message.viewOnceMessage?.message || msg.message;
     const imageMsg = inner.imageMessage;
     let text =
