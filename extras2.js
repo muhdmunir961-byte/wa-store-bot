@@ -17,6 +17,9 @@
 //   .kurs     open.er-api.com (free, no key)
 //   .resep    TheMealDB search (free, no key; nama makanan English lebih tepat)
 //   .cari     DuckDuckGo Instant Answer (fallback bila SerpApi takde key)
+//   .emas     XAUS spot API (free, no key; fallback Standard Bullion USD/oz -> MYR)
+//   .cuacaindo BMKG prakiraan-cuaca (free, no key; 20 kota Indo, adm4 verified live)
+//   .anime    Wikipedia EN + ID (AniList blocked, Jikan unreachable dari VM ini)
 const fs = require('fs');
 const path = require('path');
 
@@ -193,8 +196,69 @@ async function searchDDG(q) {
   return out.join('\n\n');
 }
 
+// ---------- .emas / .gold (XAUS, free, no key) ----------
+async function getGoldPrice() {
+  try {
+    const d = await fetchJson('https://xaus.com/api/v1/spot?currency=MYR&unit=gram');
+    if (d?.xau?.price) return { perGramMyr: d.xau.price, spotUsdOz: d.spot_usd_oz, source: 'xaus.com' };
+    throw new Error('x');
+  } catch {
+    // Fallback: Standard Bullion USD/oz -> MYR/gram (1 troy oz = 31.1035 g)
+    const d = await fetchJson('https://standardbullion.com/spot-prices.json');
+    const xau = (d.metals || []).find((m) => m.symbol === 'XAU');
+    if (!xau?.ask) throw new Error('harga emas tak dapat, cuba lagi');
+    const r = await fetchJson('https://open.er-api.com/v6/latest/USD');
+    const myr = r?.rates?.MYR;
+    if (!myr) throw new Error('harga emas tak dapat, cuba lagi');
+    return { perGramMyr: (xau.ask / 31.1035) * myr, spotUsdOz: xau.ask, source: 'standardbullion.com' };
+  }
+}
+
+// ---------- .cuaca indo (BMKG, free, no key) ----------
+// adm4 codes verified live 2026-12-07 via api.bmkg.go.id/publik/prakiraan-cuaca
+const BMKG_CITIES = {
+  jakarta: '31.71.01.1001', 'jakarta pusat': '31.71.01.1001', 'jakarta selatan': '31.74.01.1001',
+  'jakarta barat': '31.73.01.1001', 'jakarta timur': '31.75.01.1001', 'jakarta utara': '31.72.01.1001',
+  bandung: '32.73.01.1001', bekasi: '32.75.01.1001', bogor: '32.71.01.1001',
+  depok: '32.76.03.1001', tangerang: '36.71.01.1001', surabaya: '35.78.01.1001',
+  medan: '12.71.01.1001', yogyakarta: '34.71.01.1001', jogja: '34.71.01.1001',
+  semarang: '33.74.01.1001', makassar: '73.71.01.1001', palembang: '16.71.01.1001',
+  denpasar: '51.71.01.1001', bali: '51.71.01.1001', balikpapan: '64.71.01.1001',
+  pekanbaru: '14.71.02.1001', batam: '21.71.02.1001',
+};
+async function getWeatherBmkg(city) {
+  const key = String(city || 'jakarta').toLowerCase().trim();
+  const adm4 = BMKG_CITIES[key];
+  if (!adm4) {
+    const supported = Object.keys(BMKG_CITIES).filter((k) => !k.includes(' '));
+    throw new Error(`kota "${city}" takde dalam senarai BMKG — cuba: ${supported.join(', ')}`);
+  }
+  const d = await fetchJson(`https://api.bmkg.go.id/publik/prakiraan-cuaca?adm4=${adm4}`);
+  if (!d?.lokasi || !d?.data?.length) throw new Error('cuaca BMKG tak dapat, cuba lagi');
+  const entries = d.data.flatMap((b) => b.cuaca || []).flat().filter((e) => e && e.local_datetime);
+  if (!entries.length) throw new Error('cuaca BMKG tak dapat, cuba lagi');
+  const now = Date.now();
+  const e = entries.find((x) => new Date(`${x.local_datetime.replace(' ', 'T')}+07:00`).getTime() >= now - 3600000) || entries[0];
+  return {
+    name: d.lokasi.kotkab || city, kecamatan: d.lokasi.kecamatan || '', provinsi: d.lokasi.provinsi || '',
+    temp: e.t, desc: e.weather_desc || '', humidity: e.hu, wind: e.ws, localTime: e.local_datetime || '',
+  };
+}
+
+// ---------- .anime (Wikipedia EN + ID; AniList blocked, Jikan unreachable dari VM ini) ----------
+async function getAnime(title) {
+  for (const host of ['en.wikipedia.org', 'id.wikipedia.org']) {
+    try {
+      const d = await fetchJson(`https://${host}/api/rest_v1/page/summary/${encodeURIComponent(title)}`);
+      if (d?.type === 'disambiguation' || !d?.extract) continue;
+      return { title: d.title, desc: d.description || '', extract: d.extract.slice(0, 900), url: d.content_urls?.desktop?.page || '' };
+    } catch {}
+  }
+  throw new Error(`anime "${title}" tak jumpa — cuba tajuk penuh (contoh: .anime Naruto)`);
+}
+
 module.exports = {
   getMovie, getMeme, getWallpaper, getWeather, getNewsFree, qrUrl, calc, getTts,
   getPrayerTimes, getHoroscope, SIGNS, shorten, getJoke, getQuote, getCrypto, COINS,
-  getRate, getRecipe, searchDDG,
+  getRate, getRecipe, searchDDG, getGoldPrice, getWeatherBmkg, BMKG_CITIES, getAnime,
 };

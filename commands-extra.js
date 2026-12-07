@@ -262,6 +262,15 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     } catch (e) { await reply(e.message || 'filem tak jumpa'); }
     return true;
   }
+  // .anime — Wikipedia EN + ID (AniList blocked, Jikan unreachable dari VM ini)
+  if (cmd === 'anime') {
+    if (!rest) { await reply('Guna: .anime <tajuk anime>\nContoh: .anime Naruto'); return true; }
+    try {
+      const a = await X2.getAnime(rest);
+      await reply(`🎌 ${a.title}${a.desc ? ` (${a.desc})` : ''}\n\n${a.extract}${a.url ? `\n\n${a.url}` : ''}`);
+    } catch (e) { await reply(e.message || 'anime tak jumpa'); }
+    return true;
+  }
   if (cmd === 'meme') {
     try {
       const m = await X2.getMeme();
@@ -281,6 +290,15 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     return true;
   }
   if (cmd === 'cuaca') {
+    // .cuaca indo <kota> — BMKG (free, no key)
+    if ((args[0] || '').toLowerCase() === 'indo') {
+      const city = args.slice(1).join(' ') || 'Jakarta';
+      try {
+        const w = await X2.getWeatherBmkg(city);
+        await reply(`🌤️ Cuaca ${w.name}${w.kecamatan ? ` (${w.kecamatan})` : ''}, ${w.provinsi} [BMKG]:\n${w.desc}, ${w.temp}°C\nLembap: ${w.humidity}% • Angin: ${w.wind} m/s${w.localTime ? `\nWaktu: ${w.localTime} WIB` : ''}`);
+      } catch (e) { await reply(e.message || 'cuaca tak dapat, cuba lagi'); }
+      return true;
+    }
     const city = rest || 'Kuala Lumpur';
     try {
       const w = await X2.getWeather(city);
@@ -407,6 +425,16 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
       const c = await X2.getCrypto(sym);
       await reply(`🪙 ${sym.toUpperCase()} (${c.id}):\nUSD $${c.usd?.toLocaleString('en-US')} • RM${c.myr?.toLocaleString('en-US')}\n24j: ${c.change24h?.toFixed(2)}%`);
     } catch (e) { await reply(e.message || 'harga crypto tak dapat, cuba lagi'); }
+    return true;
+  }
+  // .emas / .gold — XAUS spot (free, no key), fallback Standard Bullion
+  if (cmd === 'emas' || cmd === 'gold') {
+    try {
+      const g = await X2.getGoldPrice();
+      const perKg = g.perGramMyr * 1000;
+      const perOz = g.perGramMyr * 31.1035;
+      await reply(`🥇 Harga Emas (spot, ${g.source}):\n1 gram: RM${g.perGramMyr.toFixed(2)}\n1 kg: RM${perKg.toLocaleString('en-US', { maximumFractionDigits: 2 })}\n1 oz: RM${perOz.toFixed(2)}\nSpot: USD ${g.spotUsdOz?.toFixed(2)}/oz`);
+    } catch (e) { await reply(e.message || 'harga emas tak dapat, cuba lagi'); }
     return true;
   }
   if (cmd === 'kurs') {
@@ -598,8 +626,8 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
   if (cmd === 'cuacaindo') {
     const city = rest || 'Jakarta';
     try {
-      const w = await X2.getWeather(city);
-      await reply(`🌤️ Cuaca ${w.name}, ${w.country}:\n${w.desc}, ${w.temp}°C\nLembap: ${w.humidity}% • Angin: ${w.wind} km/j`);
+      const w = await X2.getWeatherBmkg(city);
+      await reply(`🌤️ Cuaca ${w.name}${w.kecamatan ? ` (${w.kecamatan})` : ''}, ${w.provinsi} [BMKG]:\n${w.desc}, ${w.temp}°C\nLembap: ${w.humidity}% • Angin: ${w.wind} m/s${w.localTime ? `\nWaktu: ${w.localTime} WIB` : ''}`);
     } catch (e) { await reply(e.message || 'cuaca tak dapat, cuba lagi'); }
     return true;
   }
