@@ -53,6 +53,7 @@ ${config.prefix}bayar <ref> - hantar foto resit dengan caption ni, bot baca + au
 ${config.prefix}auth - owner authorize grup ni (auto-detect nama grup)
 ${config.prefix}unauth - owner buang authorization grup ni
 ${config.prefix}groups - senarai grup authorized (owner saja)
+${config.prefix}id - tunjuk JID kau / grup / bot (copy paste kat owner untuk sync)
 
 target boleh jadi:
 semua, tajuk, harga, deskripsi, stok, gambar
@@ -218,6 +219,11 @@ async function start() {
         if (!isOwner) { await reply('Owner saja.'); return; }
         const list = groups.load().filter((g) => g.authorized);
         await reply(list.length ? `grup authorized:\n${list.map((g) => `- ${g.name || g.jid}`).join('\n')}` : 'Belum ada grup authorized. Pergi grup tu dan .auth');
+        return;
+      }
+      if (cmd === 'id') {
+        const digits = (j) => String(j || '').split(':')[0].split('@')[0].replace(/\D/g, '');
+        await reply(`id kau:\n- sender: ${sender}\n- senderAlt: ${senderAlt || '-'}\n- nombor: ${digits(sender) || digits(senderAlt) || '-'}\n- grup: ${from}\n- bot: ${sock.user?.id || '-'}\n- owner set: ${config.ownerNumber || '(kosong)'}\n- isOwner: ${isOwner ? 'YA' : 'TIDAK'}\n\ncopy paste mesej ni kat owner / kat Muse.`);
         return;
       }
       // Grup belum authorize: tolak semua command lain
