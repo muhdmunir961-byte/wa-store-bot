@@ -324,6 +324,15 @@ async function start() {
     }
     if (connection === 'open') {
       console.log('✅ Bot dah connect ke WhatsApp!');
+      // Free API versi kita (gaya Fonnte, tapi FREE — kongsi socket ni, jangan
+      // buka connection Baileys baru). Guard supaya reconnect tak double-start.
+      try {
+        require('./send').initSend(sock);
+        if (!global.__freeApiStarted) {
+          global.__freeApiStarted = true;
+          require('./api-server').start();
+        }
+      } catch (e) { console.error('free-api gagal start:', e.message); }
       // Reminder yang tersimpan: jadualkan semula lepas restart
       try { X.scheduleAllReminders(sock); } catch {}
     }
