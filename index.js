@@ -23,7 +23,12 @@ const groups = require('./groups');
 const { askVision } = require('./vision');
 const payment = require('./payment');
 const museBridge = require('./muse-bridge');
-const { playSong, playVideo, previewSong } = require('./play');
+const playMod = require('./play');
+const { playSong, playVideo, previewSong } = playMod;
+const X = require('./commands-extra');
+const X1 = require('./extras');
+const X2 = require('./extras2');
+const customAi = require('./custom-ai');
 const MUSE_BRIDGE = process.env.MUSE_BRIDGE !== 'false'; // default ON: .ai dijawab Muse (merlyn) via queue bridge
 // Foto terakhir setiap grup — untuk .ai baca foto tadi (foto dihantar dulu, .ai kemudian)
 const lastImage = new Map(); // jid -> { buffer, mime, at }
@@ -172,6 +177,19 @@ ${config.prefix}auth - owner authorize grup ni (auto-detect nama grup)
 ${config.prefix}unauth - owner buang authorization grup ni
 ${config.prefix}groups - senarai grup authorized (owner saja)
 ${config.prefix}id - tunjuk JID kau / grup / bot (copy paste kat owner untuk sync)
+${config.prefix}fitur [n] - senarai semua 300 fitur (taip .fitur 2, .fitur 3...)
+${config.prefix}catalog - katalog butang: Lagu / Game / Tools / Student / Bisnes / Indo
+
+lagu: ${config.prefix}lirik <lagu> | ${config.prefix}top | ${config.prefix}top indo | ${config.prefix}karaoke <lagu> | ${config.prefix}queue | ${config.prefix}sound <nama>
+game: ${config.prefix}game teka nombor | ${config.prefix}teka <nombor> | ${config.prefix}game snake | ${config.prefix}math | ${config.prefix}jawab <jawapan> | ${config.prefix}tebak <kategori> | ${config.prefix}tebak lagu | ${config.prefix}truth | ${config.prefix}dare
+tools: ${config.prefix}kira <kiraan> | ${config.prefix}qr <teks> | ${config.prefix}short <link> | ${config.prefix}translate <teks> | ${config.prefix}cuaca <bandar> | ${config.prefix}kurs USD | ${config.prefix}crypto btc | ${config.prefix}tts <teks> | ${config.prefix}movie <tajuk> | ${config.prefix}meme | ${config.prefix}wallpaper
+info: ${config.prefix}jadual [bandar] | ${config.prefix}horoskop <zodiak> | ${config.prefix}joke | ${config.prefix}quote | ${config.prefix}waktu | ${config.prefix}stats | ${config.prefix}berita | ${config.prefix}resep <makanan> | ${config.prefix}fakta
+fun: ${config.prefix}random 1-100 | ${config.prefix}pilih a | b | ${config.prefix}flip | ${config.prefix}dadu | ${config.prefix}nama | ${config.prefix}pantun | ${config.prefix}doa | ${config.prefix}zikir | ${config.prefix}siapa <nama> | ${config.prefix}rate <nama> | ${config.prefix}salam
+student: ${config.prefix}humanize <teks> | ${config.prefix}tulis <teks> | ${config.prefix}ringkas <teks> | ${config.prefix}tugasan <apa> <tarikh> | ${config.prefix}tugasan saya | ${config.prefix}jadual saya | ${config.prefix}nota saya | ${config.prefix}ejaan <teks>
+bisnes: ${config.prefix}bisnes <produk> <harga> | ${config.prefix}produk saya | ${config.prefix}invoice <nama> <item> <harga> | ${config.prefix}meet <tajuk> <tarikh> <masa>
+indo: ${config.prefix}lagu indo | ${config.prefix}nama indo | ${config.prefix}cuaca indo <kota> | ${config.prefix}jadwal sholat <kota>
+grup: ${config.prefix}simpan <teks> | ${config.prefix}ingat | ${config.prefix}reminder 10m <apa> | ${config.prefix}poll <soalan> | <pilihan> | ${config.prefix}afk <sebab> | ${config.prefix}back | ${config.prefix}tagall (owner) | ${config.prefix}hidetag (owner)
+ai: ${config.prefix}ai status | ${config.prefix}setai <url> <key> (owner) | ${config.prefix}pilihai <nombor> (owner) | ${config.prefix}hapusai (owner) | ${config.prefix}autoupdate on/off (owner)
 
 target boleh jadi:
 semua, tajuk, harga, deskripsi, stok, gambar
@@ -228,6 +246,48 @@ const KATALOG_TEXT = `catalogue - kyra store
 happy shopping
 charm - kyra store`;
 
+// .play / .yt body — dipisah jadi fungsi supaya queue boleh panggil dia
+// (processQueue panggil doPlaySong untuk lagu seterusnya dalam queue).
+async function doPlaySong(sock, from, msg, q, reply) {
+  await reply(`cari "${q}" dulu, sekejap...\nNota: download audio YouTube boleh langgar ToS YouTube — guna atas risiko sendiri.`);
+  let res = null;
+  try {
+    res = await playSong(q);
+    await sock.sendMessage(from, { audio: fs.readFileSync(res.file), mimetype: 'audio/mpeg', ptt: false }, { quoted: msg });
+    // Tunggu upload betul-betul siap sebelum padam fail temp —
+    // WhatsApp linked device kadang fail "no longer available"
+    // kalau fail dipadam terlalu cepat.
+    await new Promise((r) => setTimeout(r, 5000));
+    await reply(`${res.title}${res.uploader ? ` - ${res.uploader}` : ''}\n${res.url}`);
+    // Sekalikan semua: video full + details sumber, sama macam .ai lagu.
+    let vid = null;
+    try {
+      vid = await playVideo(q);
+      const mins = vid.duration ? `${Math.floor(vid.duration / 60)}:${String(Math.floor(vid.duration % 60)).padStart(2, '0')}` : '-';
+      const details = [`📺 ${vid.title}`, `Channel: ${vid.uploader || '-'}`, `Durasi: ${mins} • Saiz: ${(vid.size / 1048576).toFixed(1)}MB`, `Sumber: YouTube`, `${vid.url}`].join('\n');
+      await sock.sendMessage(from, { video: fs.readFileSync(vid.file), caption: details, mimetype: 'video/mp4' }, { quoted: msg });
+      await new Promise((r) => setTimeout(r, 5000));
+    } catch (e2) {
+      await reply(`Video penuh tak dapat dihantar (${e2.message}).\nVideo penuh: ${res.url}`);
+    } finally { if (vid) vid.cleanup(); }
+  } catch (e) {
+    if (e.tooBig) { await reply(`Lagu ni terlalu besar (${e.sizeMB}MB > 50MB), tak boleh hantar sebagai audio.\nLink: ${e.url || ''}`); return; }
+    if (e.tooLong) { await reply(`Lagu ni terlalu panjang (~${e.minutes} minit, had 10 minit).\n${e.title}\nLink: ${e.url}`); return; }
+    // Download/carian YouTube gagal — fallback preview 30 saat (legal).
+    try {
+      const pv = await previewSong(q);
+      await sock.sendMessage(from, { audio: { url: pv.previewUrl }, mimetype: 'audio/mp4', ptt: false }, { quoted: msg });
+      const cap = [`${pv.title}${pv.artist ? ` - ${pv.artist}` : ''}`, 'download penuh gagal, ni preview 30 saat — main terus dalam WA'];
+      if (pv.trackViewUrl) cap.push(`Lagu penuh: ${pv.trackViewUrl}`);
+      await reply(cap.join('\n'));
+    } catch (e2) {
+      await reply(`play gagal: ${e.message}\nCuba .ai preview ${q} untuk link YouTube.`);
+    }
+  } finally {
+    if (res) res.cleanup();
+  }
+}
+
 async function start() {
   const { state, saveCreds } = await useMultiFileAuthState('auth');
   const { version } = await fetchLatestBaileysVersion();
@@ -264,6 +324,8 @@ async function start() {
     }
     if (connection === 'open') {
       console.log('✅ Bot dah connect ke WhatsApp!');
+      // Reminder yang tersimpan: jadualkan semula lepas restart
+      try { X.scheduleAllReminders(sock); } catch {}
     }
     if (connection === 'close') {
       const shouldReconnect =
@@ -324,11 +386,31 @@ async function start() {
       } catch {}
       return;
     }
+    // Katalog butang: tap kategori dalam list message -> balas senarai command kategori tu
+    const listResp = inner.listResponseMessage?.singleSelectReply?.selectedRowId;
+    if (listResp && String(listResp).startsWith('cat:')) {
+      await sock.sendMessage(from, { text: X.catalogText(String(listResp).slice(4)) }, { quoted: msg });
+      return;
+    }
+    // AFK: sender balik -> clear; orang tag user AFK -> beritahu
+    {
+      const afk = X.getAfk();
+      if (afk[sender]) {
+        X.clearAfk(sender);
+        try { await sock.sendMessage(from, { text: 'Welcome back! Kau dah tak AFK.' }, { quoted: msg }); } catch {}
+      }
+      const mentionedAfk = (mentionedJid || []).filter((j) => afk[j]);
+      if (mentionedAfk.length && !text.startsWith(config.prefix)) {
+        const a = afk[mentionedAfk[0]];
+        try { await sock.sendMessage(from, { text: `dia AFK: ${a.reason || 'AFK'}` }, { quoted: msg }); } catch {}
+      }
+    }
     if (!text.startsWith(config.prefix)) return;
 
     const [cmdRaw, ...args] = text.slice(config.prefix.length).trim().split(/\s+/);
     const cmd = (cmdRaw || '').toLowerCase();
     const reply = (t) => sock.sendMessage(from, { text: t }, { quoted: msg });
+    X.bumpStats(cmd);
 
     try {
       // ---- Group auth: .auth dulu, baru command lain jalan ----
@@ -377,43 +459,13 @@ async function start() {
       if (cmd === 'play' || cmd === 'yt') {
         const q = args.join(' ').trim();
         if (!q) { await reply(`Guna: ${config.prefix}play <nama lagu>\nContoh: ${config.prefix}play oliviarodrigo the cure`); return; }
-        await reply(`cari "${q}" dulu, sekejap...\nNota: download audio YouTube boleh langgar ToS YouTube — guna atas risiko sendiri.`);
-        let res = null;
-        try {
-          res = await playSong(q);
-          await sock.sendMessage(from, { audio: fs.readFileSync(res.file), mimetype: 'audio/mpeg', ptt: false }, { quoted: msg });
-          // Tunggu upload betul-betul siap sebelum padam fail temp —
-          // WhatsApp linked device kadang fail "no longer available"
-          // kalau fail dipadam terlalu cepat.
-          await new Promise((r) => setTimeout(r, 5000));
-          await reply(`${res.title}${res.uploader ? ` - ${res.uploader}` : ''}\n${res.url}`);
-          // Sekalikan semua: video full + details sumber, sama macam .ai lagu.
-          let vid = null;
-          try {
-            vid = await playVideo(q);
-            const mins = vid.duration ? `${Math.floor(vid.duration / 60)}:${String(Math.floor(vid.duration % 60)).padStart(2, '0')}` : '-';
-            const details = [`📺 ${vid.title}`, `Channel: ${vid.uploader || '-'}`, `Durasi: ${mins} • Saiz: ${(vid.size / 1048576).toFixed(1)}MB`, `Sumber: YouTube`, `${vid.url}`].join('\n');
-            await sock.sendMessage(from, { video: fs.readFileSync(vid.file), caption: details, mimetype: 'video/mp4' }, { quoted: msg });
-            await new Promise((r) => setTimeout(r, 5000));
-          } catch (e2) {
-            await reply(`Video penuh tak dapat dihantar (${e2.message}).\nVideo penuh: ${res.url}`);
-          } finally { if (vid) vid.cleanup(); }
-        } catch (e) {
-          if (e.tooBig) { await reply(`Lagu ni terlalu besar (${e.sizeMB}MB > 50MB), tak boleh hantar sebagai audio.\nLink: ${e.url || ''}`); return; }
-          if (e.tooLong) { await reply(`Lagu ni terlalu panjang (~${e.minutes} minit, had 10 minit).\n${e.title}\nLink: ${e.url}`); return; }
-          // Download/carian YouTube gagal — fallback preview 30 saat (legal).
-          try {
-            const pv = await previewSong(q);
-            await sock.sendMessage(from, { audio: { url: pv.previewUrl }, mimetype: 'audio/mp4', ptt: false }, { quoted: msg });
-            const cap = [`${pv.title}${pv.artist ? ` - ${pv.artist}` : ''}`, 'download penuh gagal, ni preview 30 saat — main terus dalam WA'];
-            if (pv.trackViewUrl) cap.push(`Lagu penuh: ${pv.trackViewUrl}`);
-            await reply(cap.join('\n'));
-          } catch (e2) {
-            await reply(`play gagal: ${e.message}\nCuba .ai preview ${q} untuk link YouTube.`);
-          }
-        } finally {
-          if (res) res.cleanup();
+        if (playMod.isBusy()) {
+          X1.addQueue({ query: q, by: sender, at: new Date().toISOString() });
+          await reply(`Bot tengah download lagu lain. "${q}" dah masuk queue (#${X1.getQueue().length}). Taip .queue untuk tengok.`);
+          return;
         }
+        await doPlaySong(sock, from, msg, q, reply);
+        await X.processQueue(sock, from, msg, (s2, f2, m2, query) => doPlaySong(s2, f2, m2, query, (t) => s2.sendMessage(f2, { text: t }, { quoted: m2 })));
         return;
       }
 
@@ -446,7 +498,17 @@ async function start() {
         return;
       }
 
-      if (cmd === 'katalog' || cmd === 'catalogue' || cmd === 'catalog') {
+      // .catalog = katalog butang (batch 8). .katalog/.catalogue kekal katalog store.
+      if (cmd === 'catalog') {
+        const ok = await X.sendCatalog(sock, from, msg);
+        if (!ok) {
+          const cats = ['lagu', 'game', 'tools', 'student', 'bisnes', 'indo'];
+          await reply('📖 Katalog Merlyn:\n\n' + cats.map((c) => `— ${c.toUpperCase()} —\n${X.catalogText(c)}`).join('\n\n'));
+        }
+        return;
+      }
+
+      if (cmd === 'katalog' || cmd === 'catalogue') {
         await reply(KATALOG_TEXT);
         return;
       }
@@ -534,6 +596,11 @@ async function start() {
           return;
         }
         const out = await searchGoogle(q);
+        if (out.error && !process.env.SERPAPI_API_KEY) {
+          // Free fallback (batch 3): DuckDuckGo Instant Answer, no key
+          await reply(await X2.searchDDG(q));
+          return;
+        }
         await reply(out.error || formatResults(out));
         return;
       }
@@ -541,6 +608,10 @@ async function start() {
       if (cmd === 'berita') {
         const q = args.join(' ').trim() || 'FOMC';
         const out = await searchNews(q);
+        if (out.error && !process.env.SERPAPI_API_KEY) {
+          await reply(await X2.getNewsFree());
+          return;
+        }
         await reply(out.error || formatResults(out));
         return;
       }
@@ -551,6 +622,21 @@ async function start() {
           await reply(
             `Guna: ${config.prefix}ai <soalan>\nContoh:\n${config.prefix}ai apa itu scraping?\n${config.prefix}ai berapa harga di https://example.com/produk/123 ?\nFoto: hantar foto dengan caption ${config.prefix}ai baca foto ni`
           );
+          return;
+        }
+        // .ai status — provider mana yang configure (nama saja, tak tunjuk key/URL)
+        if (question.toLowerCase() === 'status') {
+          const cfg = customAi.getConfig();
+          const has = (k) => process.env[k] ? 'ada key' : 'takde key';
+          const lines = [
+            `Muse bridge: ${MUSE_BRIDGE ? 'on' : 'off'}`,
+            `Custom AI: ${cfg.model || cfg.url ? (cfg.model || 'setup, model belum pilih') : 'tak setup'}`,
+            `Gemini: ${has('GEMINI_API_KEY')}`,
+            `Groq: ${has('GROQ_API_KEY')}`,
+            `OpenRouter: ${has('OPENROUTER_API_KEY')}`,
+          ];
+          if (!isOwner) { await reply(`Muse bridge: ${MUSE_BRIDGE ? 'on' : 'off'}\nStatus penuh owner saja.`); return; }
+          await reply(`AI status:\n${lines.join('\n')}`);
           return;
         }
         // ---- Vision: foto dalam mesej yang sama, atau foto tadi ----
@@ -578,6 +664,11 @@ async function start() {
         if (/lagu|song|musik|music|nyanyi|preview|play|yt\b|oliviarodrigo|olivia/i.test(question) && songQ) {
           // Munn 2026-12-07: JANGAN hantar link panel dalam .ai lagu —
           // terus hantar audio + video saja.
+          if (playMod.isBusy()) {
+            X1.addQueue({ query: songQ, by: sender, at: new Date().toISOString() });
+            await reply(`Bot tengah download lagu lain. "${songQ}" dah masuk queue (#${X1.getQueue().length}). Taip .queue untuk tengok.`);
+            return;
+          }
           await reply(`🎵 cari "${songQ}" dulu, sekejap...`);
           let res = null;
           try {
@@ -621,6 +712,10 @@ async function start() {
           if (ans) { await deliverBridgeAnswer(sock, from, msg, ans); return; }
           await reply('merlyn lambat sikit, cuba fallback AI...');
         }
+        // Custom AI fallback (batch 9): Muse bridge -> custom OpenAI-compatible
+        // -> Gemini -> Groq -> OpenRouter. Key tak pernah dilog/tunjuk.
+        const customAns = await customAi.askCustom(question).catch(() => null);
+        if (customAns) { await reply(customAns); return; }
         // Full control hanya untuk owner (lihat config/ai-default.js).
         // isOwner dah dikira kat atas guna sender (participant dalam grup).
         await reply('fikir sekejap...');
@@ -730,12 +825,54 @@ async function start() {
         return;
       }
 
+      // ---- Extra features (batch 1-9 + registry 300 fitur) ----
+      {
+        let imageBuffer = null; let imageMime = null;
+        if (imageMsg) {
+          try { imageBuffer = await downloadMediaMessage(msg, 'buffer', {}, { logger: pino({ level: 'silent' }) }); imageMime = imageMsg.mimetype; } catch {}
+        }
+        // Reply ke gambar (quoted image) untuk .sticker / .tulis
+        const quotedImg = ctxInfo.quotedMessage?.imageMessage;
+        if (quotedImg && !imageBuffer) {
+          try {
+            imageBuffer = await downloadMediaMessage({ key: { remoteJid: from, id: ctxInfo.stanzaId, participant: ctxInfo.participant }, message: { imageMessage: quotedImg } }, 'buffer', {}, { logger: pino({ level: 'silent' }) });
+            imageMime = quotedImg.mimetype;
+          } catch {}
+        }
+        let groupName = '';
+        try { const meta = await sock.groupMetadata(from); groupName = meta.subject || ''; } catch {}
+        const handled = await X.handleExtra(sock, from, msg, cmd, args, { reply, sender, senderName: sender, isOwner, imageBuffer, imageMime, groupName });
+        if (handled) return;
+      }
+
       await reply(`Arahan tak dikenali. Taip ${config.prefix}help`);
     } catch (err) {
       console.error(err);
       await reply(`gagal: ${err.message}`);
     }
   });
+}
+
+// Auto-update (batch 9, .autoupdate): bila ON, check GitHub repo setiap 30 minit;
+// kalau ada commit baru di main, git pull + restart proses (process.exit —
+// Coolify/container restart policy hidupkan balik bot. Download yang sedang
+// jalan akan terganggu masa restart). Default OFF.
+if (!global.__autoupdateTimer) {
+  global.__autoupdateTimer = setInterval(() => {
+    try {
+      const s = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'settings.json'), 'utf8'));
+      if (!s.autoupdate) return;
+      const { execFile } = require('child_process');
+      execFile('git', ['fetch', 'origin', 'main'], { cwd: __dirname }, (err) => {
+        if (err) return;
+        execFile('git', ['rev-list', 'HEAD..origin/main', '--count'], { cwd: __dirname }, (err2, out) => {
+          if (err2 || !parseInt(String(out).trim(), 10)) return;
+          console.log('autoupdate: commit baru, pull + restart');
+          execFile('git', ['pull', 'origin', 'main'], { cwd: __dirname }, () => process.exit(0));
+        });
+      });
+    } catch {}
+  }, 30 * 60 * 1000);
 }
 
 start();

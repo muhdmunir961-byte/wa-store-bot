@@ -160,4 +160,4 @@ async function previewSong(query) {
   };
 }
 
-module.exports = { playSong, playVideo, previewSong, MAX_BYTES };
+module.exports = { playSong, playVideo, previewSong, MAX_BYTES, isBusy: () => busy };
