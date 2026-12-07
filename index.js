@@ -162,8 +162,10 @@ async function start() {
     // atau @lid (2255...@lid, nombor phone disembunyi). Banding digit saja.
     const normDigits = (j) => String(j || '').split(':')[0].split('@')[0].replace(/\D/g, '');
     const ownerDigits = normDigits(config.ownerNumber);
+    const ownerLidDigits = normDigits(process.env.OWNER_LID || '');
     let senderAlt = msg.key.participantAlt || '';
-    let isOwner = !!ownerDigits && (normDigits(sender) === ownerDigits || normDigits(senderAlt) === ownerDigits || normDigits(from) === ownerDigits);
+    let isOwner = !!ownerDigits && (normDigits(sender) === ownerDigits || normDigits(senderAlt) === ownerDigits || normDigits(from) === ownerDigits)
+      || !!ownerLidDigits && (normDigits(sender) === ownerLidDigits || normDigits(senderAlt) === ownerLidDigits);
     const isGroup = from.endsWith('@g.us');
     // NO DM: bot hanya layan grup. DM di-ignore senyap, tak reply.
     if (!isGroup) return;
