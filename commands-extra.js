@@ -1060,10 +1060,13 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
       return true;
     }
     const byCountry = (c) => list.filter((b) => b.country === c);
-    const fmtGroup = (label, arr) => arr.length ? `${label}:\n${arr.map((b, i) => `${i + 1}. ${b.name} — Deadline: ${b.deadline || 'Semak link rasmi'}`).join('\n')}` : '';
+    // Nombor BERTERUSAN 1-26 (bukan ulang 1-9 setiap section) — reply nombor
+    // map ke list[n-1] penuh, jadi nombor yang user nampak = nombor yang bot faham.
+    let num = 0;
+    const fmtGroup = (label, arr) => arr.length ? `${label}:\n${arr.map((b) => `${++num}. ${b.name} — Deadline: ${b.deadline || 'Semak link rasmi'}`).join('\n')}` : '';
     const ids = list.map((b) => b.id);
     const sess = SESS.createSession(from, sender, 'beasiswa', { list: ids });
-    const text = `🎓 Beasiswa terkini (${list.length})${data.lastUpdated ? ` — dikemaskini ${data.lastUpdated}` : ''}:\n\n${[fmtGroup('🇲🇾 Malaysia', byCountry('MY')), fmtGroup('🇮🇩 Indonesia', byCountry('ID')), fmtGroup('🌍 Luar negara', byCountry('International'))].filter(Boolean).join('\n\n')}\n\nReply nombor / nama (contoh: lpdp) untuk detail + link rasmi.\nSesi: ${sess.code} (orang lain boleh .join ${sess.code})`;
+    const text = `🎓 Beasiswa terkini (${list.length})${data.lastUpdated ? ` — dikemaskini ${data.lastUpdated}` : ''}:\n\n${[fmtGroup('🇲🇾 Malaysia', byCountry('MY')), fmtGroup('🇮🇩 Indonesia', byCountry('ID')), fmtGroup('🌍 Luar negara', byCountry('International'))].filter(Boolean).join('\n\n')}\n\nReply nombor 1-${list.length} / nama (contoh: 10 atau lpdp) untuk detail + link rasmi.\nSesi: ${sess.code} (orang lain boleh .join ${sess.code})`;
     const sent = await reply(text);
     try { if (sent && sent.key && sent.key.id) LM.trackFeatureReply(sent.key.id, 'beasiswa', { list: ids, session: sess.code }); } catch {}
     return true;
