@@ -137,7 +137,8 @@ async function downloadVideo(url) {
   fs.mkdirSync(TMP_DIR, { recursive: true });
   const outTpl = path.join(TMP_DIR, 'video.%(ext)s');
   await run(YTDLP, [
-    '-f', 'bestvideo[height<=480]+bestaudio/best[height<=480]/best',
+    // WAJIB H.264 (avc1) + AAC — YouTube default sekarang AV1/Opus, WhatsApp tak boleh play AV1
+    '-f', 'bestvideo[ext=mp4][vcodec^=avc1][height<=480]+bestaudio[ext=m4a]/bestvideo[vcodec^=avc1][height<=480]+bestaudio/best[height<=480]/best',
     '--merge-output-format', 'mp4', '--no-playlist', '--no-warnings',
     '--max-filesize', '50M',
     '-o', outTpl, url,
