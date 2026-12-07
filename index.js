@@ -221,10 +221,10 @@ async function start() {
     // atau @lid (2255...@lid, nombor phone disembunyi). Banding digit saja.
     const normDigits = (j) => String(j || '').split(':')[0].split('@')[0].replace(/\D/g, '');
     const ownerDigits = normDigits(config.ownerNumber);
-    const ownerLidDigits = normDigits(process.env.OWNER_LID || '');
+    const ownerLids = String(process.env.OWNER_LID || '').split(',').map((s) => normDigits(s)).filter(Boolean);
     let senderAlt = msg.key.participantAlt || '';
     let isOwner = !!ownerDigits && (normDigits(sender) === ownerDigits || normDigits(senderAlt) === ownerDigits || normDigits(from) === ownerDigits)
-      || !!ownerLidDigits && (normDigits(sender) === ownerLidDigits || normDigits(senderAlt) === ownerLidDigits);
+      || ownerLids.includes(normDigits(sender)) || ownerLids.includes(normDigits(senderAlt));
     const isGroup = from.endsWith('@g.us');
     // NO DM: bot hanya layan grup. DM di-ignore senyap, tak reply.
     if (!isGroup) return;
@@ -234,7 +234,7 @@ async function start() {
       try {
         const meta = await sock.groupMetadata(from);
         const p = (meta.participants || []).find((x) => x.lid === sender || x.id === sender);
-        if (p?.id) { senderAlt = p.id; isOwner = normDigits(p.id) === ownerDigits; }
+        if (p?.id) { senderAlt = p.id; isOwner = normDigits(p.id) === ownerDigits || ownerLids.includes(normDigits(p.id)); }
       } catch {}
     }
     const inner = msg.message.viewOnceMessageV2?.message || msg.message.viewOnceMessage?.message || msg.message;
