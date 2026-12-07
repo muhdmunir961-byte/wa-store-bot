@@ -87,7 +87,8 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
       // Audio mp3 — MAIN TERUS dalam WA
       const caption = (ans.caption || ans.text || '').slice(0, 1024);
       if (ans.url && /^https?:\/\//i.test(ans.url)) {
-        await sock.sendMessage(from, { audio: { url: ans.url }, mimetype: 'audio/mpeg', ptt: false }, { quoted: msg });
+        const mt = /\.m4a(\?|$)/i.test(ans.url) ? 'audio/mp4' : (ans.mimetype || 'audio/mpeg');
+        await sock.sendMessage(from, { audio: { url: ans.url }, mimetype: mt, ptt: false }, { quoted: msg });
         if (caption) await sock.sendMessage(from, { text: caption }, { quoted: msg });
         return true;
       }
