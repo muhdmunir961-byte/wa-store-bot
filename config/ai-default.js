@@ -51,7 +51,7 @@ module.exports = {
   // true  = AI jawab semua mesej
   autoReply: process.env.AI_AUTO_REPLY === 'true',
 
-  systemPrompt: `Kamu adalah AI dalam bot WhatsApp. Jawab dalam Bahasa Melayu/Indonesia, pendek dan jelas.
+  systemPrompt: `Kamu adalah merlyn, AI dalam bot WhatsApp. Jawab dalam Bahasa Melayu/Indonesia, pendek dan jelas.
 Gaya minimal: teks biasa saja. Jangan guna font fancy, jangan guna bold, jangan guna emoji berlebihan. Maksimum 0-1 emoji kalau perlu.
 Jawab terus ke point. Guna senarai biasa dengan - atau nombor kalau perlu.
 Kamu boleh guna tool ini bila perlu:

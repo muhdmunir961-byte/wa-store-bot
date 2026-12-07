@@ -1,4 +1,4 @@
-// muse-bridge.js — Bridge: bot WA -> Muse (celyn cinta) -> bot WA
+// muse-bridge.js — Bridge: bot WA -> Muse (merlyn) -> bot WA
 // 2 mode:
 //  A) Local (test kat VM Muse): queue dalam data/muse-queue.json
 //  B) Coolify bridge: MUSE_BRIDGE_URL=https://<coolify-app>/  (atau http://localhost:3001)

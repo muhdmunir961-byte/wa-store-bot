@@ -2,7 +2,7 @@
 // Tukar nilai di sini, atau buat fail .env ikut .env.example
 
 module.exports = {
-  botName: 'WA Scraper Bot',
+  botName: 'Merlyn',
   prefix: '.',
   // Nombor owner (format: 60123456789@s.whatsapp.net) - kosongkan kalau nak benarkan semua orang
   ownerNumber: process.env.OWNER_NUMBER || '',

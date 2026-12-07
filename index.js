@@ -21,7 +21,7 @@ const groups = require('./groups');
 const { askVision } = require('./vision');
 const payment = require('./payment');
 const museBridge = require('./muse-bridge');
-const MUSE_BRIDGE = process.env.MUSE_BRIDGE !== 'false'; // default ON: .ai dijawab Muse (celyn cinta) via queue bridge
+const MUSE_BRIDGE = process.env.MUSE_BRIDGE !== 'false'; // default ON: .ai dijawab Muse (merlyn) via queue bridge
 // Foto terakhir setiap grup — untuk .ai baca foto tadi (foto dihantar dulu, .ai kemudian)
 const lastImage = new Map(); // jid -> { buffer, mime, at }
 
@@ -374,13 +374,13 @@ async function start() {
             return;
           } catch (e) { await reply(`baca foto gagal: ${e.message}`); return; }
         }
-        // ---- Muse bridge: .ai dijawab celyn cinta (Muse) via queue ----
+        // ---- Muse bridge: .ai dijawab merlyn (Muse) via queue ----
         if (MUSE_BRIDGE) {
-          await reply('tanya celyn dulu, sekejap...');
+          await reply('tanya merlyn dulu, sekejap...');
           const qid = museBridge.enqueue(question, from, sender);
           const ans = await museBridge.waitForAnswer(qid, 120000);
           if (ans) { await reply(ans); return; }
-          await reply('celyn lambat sikit, cuba fallback AI...');
+          await reply('merlyn lambat sikit, cuba fallback AI...');
         }
         // Full control hanya untuk owner (lihat config/ai-default.js).
         // isOwner dah dikira kat atas guna sender (participant dalam grup).
