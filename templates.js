@@ -17,7 +17,7 @@ const menu = () => `${STORE} - menu utama
 4. Admin - DM owner
 
 Contoh: .topup ml 86 12345678 1234
-Contoh: .harga ml 86`;
+Contoh: .harga ml 86 sekarang`;
 
 const orderFormat = () => `Format order
 Nama:
