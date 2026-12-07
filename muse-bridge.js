@@ -12,6 +12,8 @@
 //   { type: 'image', filePath: 'data/out/banner.png', caption: '...' } // gambar dari fail local
 //   { type: 'file',  filePath: 'data/out/game.html', filename: 'game.html', caption: '...' }
 //   { type: 'link',  url: 'https://youtube.com/watch?v=...', text: 'tajuk / penerangan pendek' }
+//   { type: 'video', filePath: 'data/out/preview.mp4', caption: '...' } // video mp4 — MAIN TERUS dalam WA
+//   { type: 'audio', filePath: 'data/out/sound.mp3', caption: '...' }  // audio mp3 — MAIN TERUS dalam WA
 // String lama masih jalan: 'hello' dianggap { type: 'text', text: 'hello' }.
 //
 // WATCHER (Muse) — cara jawab:
@@ -30,7 +32,7 @@ const ANSWERS_FILE = path.join(DATA, 'muse-answers.json');
 const URL = (process.env.MUSE_BRIDGE_URL || '').replace(/\/$/, '');
 const SECRET = process.env.BRIDGE_SECRET || '';
 const headers = { 'Content-Type': 'application/json', ...(SECRET ? { 'x-bridge-secret': SECRET } : {}) };
-const ANSWER_TYPES = ['text', 'image', 'file', 'link'];
+const ANSWER_TYPES = ['text', 'image', 'file', 'link', 'video', 'audio'];
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 function ensure() { try { fs.mkdirSync(DATA, { recursive: true }); fs.mkdirSync(OUT_DIR, { recursive: true }); } catch {} }

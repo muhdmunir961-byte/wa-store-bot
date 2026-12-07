@@ -68,6 +68,38 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
       await fallback();
       return true;
     }
+    if (ans.type === 'video') {
+      // Video mp4 — MAIN TERUS dalam WA (tap play dalam chat, tak buka browser)
+      const caption = (ans.caption || ans.text || '').slice(0, 1024);
+      if (ans.url && /^https?:\/\//i.test(ans.url)) {
+        await sock.sendMessage(from, { video: { url: ans.url }, caption }, { quoted: msg });
+        return true;
+      }
+      const file = museBridge.resolveAnswerFile(ans);
+      if (file) {
+        await sock.sendMessage(from, { video: fs.readFileSync(file), caption, mimetype: 'video/mp4' }, { quoted: msg });
+        return true;
+      }
+      await fallback();
+      return true;
+    }
+    if (ans.type === 'audio') {
+      // Audio mp3 — MAIN TERUS dalam WA
+      const caption = (ans.caption || ans.text || '').slice(0, 1024);
+      if (ans.url && /^https?:\/\//i.test(ans.url)) {
+        await sock.sendMessage(from, { audio: { url: ans.url }, mimetype: 'audio/mpeg', ptt: false }, { quoted: msg });
+        if (caption) await sock.sendMessage(from, { text: caption }, { quoted: msg });
+        return true;
+      }
+      const file = museBridge.resolveAnswerFile(ans);
+      if (file) {
+        await sock.sendMessage(from, { audio: fs.readFileSync(file), mimetype: ans.mimetype || 'audio/mpeg', ptt: false }, { quoted: msg });
+        if (caption) await sock.sendMessage(from, { text: caption }, { quoted: msg });
+        return true;
+      }
+      await fallback();
+      return true;
+    }
     if (ans.type === 'link') {
       // Preview MUNCUL DISINI: hantar sebagai gambar thumbnail + caption,
       // bukan link text saja — WA tak selalu generate preview card sendiri.
