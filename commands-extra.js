@@ -12,6 +12,13 @@ const L = require('./lists');
 const customAi = require('./custom-ai');
 const museBridge = require('./muse-bridge');
 const playMod = require('./play');
+const CATALOG = require('./command-catalog');
+const SESS = require('./sessions');
+const LOKER = require('./loker');
+const DOCX = require('./docx');
+const GITAR = require('./gitar');
+const LM = require('./lang-memory');
+const tpl = require('./templates');
 
 const DATA = path.join(__dirname, 'data');
 function readJson(f, fb) { try { return JSON.parse(fs.readFileSync(path.join(DATA, f), 'utf8')); } catch { return fb; } }
@@ -64,7 +71,7 @@ function userKey(from, sender) { return `${from}::${sender}`; }
 function getUserMemory() { return readJson('user-memory.json', {}); }
 function saveUserMemory(m) { writeJson('user-memory.json', m); }
 
-// ---------- .fitur pagination ----------
+// ---------- .fitur pagination (registry — setiap entri ada kolum kategori) ----------
 const ALL_CATS = ['Lagu', 'Panel', 'Game', 'Games', 'Tools', 'Info', 'Fun', 'Student', 'Bisnes', 'Indo', 'Group'];
 function fiturPage(page) {
   const per = 30;
@@ -73,7 +80,51 @@ function fiturPage(page) {
   const p = Math.max(1, Math.min(total, page || 1));
   const slice = all.slice((p - 1) * per, p * per);
   const lines = slice.map((e) => `.${e.name} [${e.cat}]`);
-  return `📋 Fitur (${all.length} command registry)\nHalaman ${p}/${total}\n\n${lines.join('\n')}\n\nTaip .fitur ${p + 1} untuk halaman seterusnya. .help untuk command utama.`;
+  return `📋 Fitur (${all.length} command registry, ${CATALOG.allCommands().length} total termasuk command utama)\nHalaman ${p}/${total} — setiap command ada kategori [..]\n\n${lines.join('\n')}\n\nTaip .fitur ${p + 1} untuk halaman seterusnya. .help untuk command utama ikut kategori, .panduan <command> untuk cara guna.`;
+}
+
+// ---------- .beasiswa data (data/beasiswa.json — link rasmi, deadline jujur) ----------
+function loadBeasiswa() {
+  let d = readJson('beasiswa.json', null);
+  if (!d || !Array.isArray(d.items)) {
+    // Fallback: seed yang ikut commit (data/ gitignored, tak ikut push)
+    try {
+      const seed = JSON.parse(fs.readFileSync(path.join(__dirname, 'beasiswa-seed.json'), 'utf8'));
+      if (seed && Array.isArray(seed.items)) {
+        d = seed;
+        try { fs.writeFileSync(path.join(DATA, 'beasiswa.json'), JSON.stringify(seed, null, 2)); } catch {}
+      }
+    } catch {}
+  }
+  return d && Array.isArray(d.items) ? d : { lastUpdated: null, items: [] };
+}
+function beasiswaDetail(b) {
+  const lines = [`🎓 ${b.name}`, `Negara: ${b.country} • ${b.category || ''}`, `Provider: ${b.provider || '-'}`];
+  if (b.deadline) lines.push(`Deadline: ${b.deadline}`);
+  if (b.syarat && b.syarat.length) lines.push('', 'Syarat ringkas:', ...b.syarat.map((s) => `- ${s}`));
+  if (b.link) lines.push('', `Link rasmi: ${b.link}`);
+  lines.push('', 'Reply nama beasiswa lain untuk detail, atau .beasiswa untuk senarai penuh.');
+  return lines.join('\n');
+}
+function findBeasiswa(list, q) {
+  const n = String(q || '').toLowerCase().trim();
+  if (!n) return null;
+  return list.find((b) => b.id === n)
+    || list.find((b) => b.name.toLowerCase().includes(n))
+    || list.find((b) => (b.alias || []).some((a) => String(a).toLowerCase() === n));
+}
+
+// ---------- .loker: pisah keyword + kota ----------
+const LOKER_CITIES = ['kuala lumpur', 'kl', 'selangor', 'johor', 'penang', 'pulau pinang', 'melaka', 'perak', 'kedah', 'kelantan', 'terengganu', 'pahang', 'negeri sembilan', 'sabah', 'sarawak', 'jakarta', 'bandung', 'surabaya', 'medan', 'semarang', 'makassar', 'yogyakarta', 'jogja', 'bali', 'denpasar', 'bekasi', 'bogor', 'depok', 'tangerang', 'pekanbaru', 'balikpapan', 'palembang', 'batam', 'malang', 'solo', 'cirebon', 'banten'];
+function parseLokerQuery(rest) {
+  const t = String(rest || '').trim();
+  if (!t) return { keyword: '', kota: '' };
+  const low = t.toLowerCase();
+  for (const c of LOKER_CITIES) {
+    if (low === c) return { keyword: '', kota: t };
+    if (low.endsWith(' ' + c)) return { keyword: t.slice(0, t.length - c.length).trim(), kota: t.slice(t.length - c.length).trim() };
+  }
+  return { keyword: t, kota: '' };
 }
 
 // ---------- catalog button ----------
@@ -451,7 +502,8 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     const op = L.pick(ops);
     const ans = op === '+' ? a + b : op === '-' ? a - b : a * b;
     setQuiz(from, { type: 'math', q: `${a} ${op} ${b}`, answer: String(ans), score: (getQuiz()[from]?.score || 0) });
-    await reply(`🧮 Math Quiz!\nBerapa ${a} ${op} ${b}?\nJawab dengan .jawab <nombor>`);
+    const sentMath = await reply(`🧮 Math Quiz!\nBerapa ${a} ${op} ${b}?\nJawab dengan .jawab <nombor> atau reply mesej ni dengan jawapan.`);
+    try { if (sentMath && sentMath.key && sentMath.key.id) LM.trackFeatureReply(sentMath.key.id, 'quiz', {}); } catch {}
     return true;
   }
   if (cmd === 'jawab') {
@@ -643,7 +695,8 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     if (!items) { await reply('Guna: .tebak <kategori>\nKategori: buah, haiwan, negara, warna, makanan'); return true; }
     const item = L.pick(items);
     setQuiz(from, { type: 'tebak', q: item.clue, clue: item.clue, answer: item.answer });
-    await reply(`🤔 Tebak ${cat}!\nClue: ${item.clue}\nJawab dengan .jawab <jawapan>`);
+    const sentTebak = await reply(`🤔 Tebak ${cat}!\nClue: ${item.clue}\nJawab dengan .jawab <jawapan> atau reply mesej ni dengan jawapan.`);
+    try { if (sentTebak && sentTebak.key && sentTebak.key.id) LM.trackFeatureReply(sentTebak.key.id, 'quiz', {}); } catch {}
     return true;
   }
   if (cmd === 'fakta') {
@@ -716,7 +769,8 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
       if (!t?.previewUrl) throw new Error('lagu tak jumpa');
       setQuiz(from, { type: 'tebaklagu', q: 'tebak lagu ni', clue: 'Dengar preview 30 saat, teka tajuknya!', answer: t.trackName });
       await sock.sendMessage(from, { audio: { url: t.previewUrl }, mimetype: 'audio/mp4', ptt: false }, { quoted: msg });
-      await reply('🎵 Tebak lagu! Dengar preview kat atas, jawab dengan .jawab <tajuk lagu>');
+      const sentTl = await reply('🎵 Tebak lagu! Dengar preview kat atas, jawab dengan .jawab <tajuk lagu> atau reply mesej ni dengan tajuk.');
+      try { if (sentTl && sentTl.key && sentTl.key.id) LM.trackFeatureReply(sentTl.key.id, 'quiz', {}); } catch {}
     } catch (e) { await reply(e.message || 'tebak lagu gagal, cuba lagi'); }
     return true;
   }
@@ -970,6 +1024,205 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     return true;
   }
 
+  // ===== .panduan — AI guide cara guna SEMUA command =====
+  if (cmd === 'panduan') {
+    const name = (args[0] || '').replace(/^\./, '').toLowerCase();
+    if (!name) {
+      await reply('Guna: .panduan <command>\nContoh: .panduan play | .panduan beasiswa | .panduan loker | .panduan docx\n\nTaip .fitur untuk senarai semua command, atau .help untuk menu ikut kategori.');
+      return true;
+    }
+    const g = CATALOG.findCommand(name);
+    if (!g) { await reply(tpl.panduanNotFound(name)); return true; }
+    await reply(tpl.panduan(g));
+    return true;
+  }
+
+  // ===== .beasiswa — senarai beasiswa sebenar (data/beasiswa.json) =====
+  if (cmd === 'beasiswa') {
+    const data = loadBeasiswa();
+    const list = data.items || [];
+    if (!list.length) { await reply('Senarai beasiswa belum dimuat. Cuba lagi sebentar lagi.'); return true; }
+    const sub = (args[0] || '').toLowerCase();
+    if (sub === 'cari') {
+      const kw = args.slice(1).join(' ').toLowerCase().trim();
+      if (!kw) { await reply('Guna: .beasiswa cari <keyword>\nContoh: .beasiswa cari lpdp'); return true; }
+      const hits = list.filter((b) => `${b.name} ${b.provider || ''} ${b.country} ${b.category || ''}`.toLowerCase().includes(kw));
+      if (!hits.length) { await reply(`Beasiswa "${kw}" tak jumpa. Taip .beasiswa untuk senarai penuh.`); return true; }
+      const ids = hits.map((b) => b.id);
+      const sent = await reply(`🎓 Beasiswa — carian "${kw}" (${hits.length}):\n\n${hits.map((b, i) => `${i + 1}. ${b.name} [${b.country}] — Deadline: ${b.deadline || 'Semak link rasmi'}`).join('\n')}\n\nReply nombor / nama untuk detail.`);
+      try { if (sent && sent.key && sent.key.id) LM.trackFeatureReply(sent.key.id, 'beasiswa', { list: ids }); } catch {}
+      return true;
+    }
+    if (rest) {
+      const b = findBeasiswa(list, rest);
+      if (!b) { await reply(`Beasiswa "${rest}" tak jumpa. Taip .beasiswa untuk senarai penuh, atau .beasiswa cari ${rest}.`); return true; }
+      await reply(beasiswaDetail(b));
+      return true;
+    }
+    const byCountry = (c) => list.filter((b) => b.country === c);
+    const fmtGroup = (label, arr) => arr.length ? `${label}:\n${arr.map((b, i) => `${i + 1}. ${b.name} — Deadline: ${b.deadline || 'Semak link rasmi'}`).join('\n')}` : '';
+    const ids = list.map((b) => b.id);
+    const sess = SESS.createSession(from, sender, 'beasiswa', { list: ids });
+    const text = `🎓 Beasiswa terkini (${list.length})${data.lastUpdated ? ` — dikemaskini ${data.lastUpdated}` : ''}:\n\n${[fmtGroup('🇲🇾 Malaysia', byCountry('MY')), fmtGroup('🇮🇩 Indonesia', byCountry('ID')), fmtGroup('🌍 Luar negara', byCountry('International'))].filter(Boolean).join('\n\n')}\n\nReply nombor / nama (contoh: lpdp) untuk detail + link rasmi.\nSesi: ${sess.code} (orang lain boleh .join ${sess.code})`;
+    const sent = await reply(text);
+    try { if (sent && sent.key && sent.key.id) LM.trackFeatureReply(sent.key.id, 'beasiswa', { list: ids, session: sess.code }); } catch {}
+    return true;
+  }
+
+  // ===== .docx — generate fail .docx sebenar =====
+  if (cmd === 'docx') {
+    const sub = (args[0] || '').toLowerCase();
+    // Template hanya bila tiada '|' (kalau ada '|', tajuk custom — contoh
+    // ".docx Surat Permohonan | isi" bukan template surat)
+    if (!restRaw.includes('|') && (sub === 'surat' || sub === 'resume' || sub === 'tugasan')) {
+      const t = DOCX.TEMPLATES[sub];
+      const text = `📄 Template ${t.title} (.docx)\n\n${t.hint}\n\nField (${t.fields.length}):\n${t.fields.map((f, i) => `${i + 1}. ${f}`).join('\n')}\n\nBalas mesej ni dengan maklumat kau (ikut turutan) — bot generate fail .docx dan hantar.`;
+      const sent = await reply(text);
+      try { if (sent && sent.key && sent.key.id) LM.trackFeatureReply(sent.key.id, 'docx-template', { template: sub }); } catch {}
+      return true;
+    }
+    const bar = restRaw.indexOf('|');
+    if (bar === -1) {
+      await reply('Guna: .docx <tajuk> | <isi>\nContoh: .docx Surat Permohonan | # Tajuk\nIsi surat di sini.\n\nAtau template siap: .docx surat | .docx resume | .docx tugasan — lepas tu reply template dengan maklumat kau.\n\nFormat isi: "# " = tajuk besar, "## " = tajuk kecil, "- " = bullet.');
+      return true;
+    }
+    const title = restRaw.slice(0, bar).trim() || 'Dokumen';
+    const isi = restRaw.slice(bar + 1).trim();
+    if (!isi) { await reply('Isi kosong. Guna: .docx <tajuk> | <isi>'); return true; }
+    try {
+      const buf = DOCX.buildDocx({ title, author: ctx.senderName || 'Merlyn', paras: [{ text: title, style: 'Title' }, { text: '' }, ...DOCX.textToParas(isi)] });
+      const outDir = path.join(DATA, 'out');
+      fs.mkdirSync(outDir, { recursive: true });
+      const file = path.join(outDir, `${DOCX.safeFilename(title)}.docx`);
+      fs.writeFileSync(file, buf);
+      await sock.sendMessage(from, { document: fs.readFileSync(file), mimetype: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', fileName: path.basename(file) }, { quoted: msg });
+      try { fs.unlinkSync(file); } catch {}
+    } catch (e) { await reply(`docx gagal: ${e.message}`); }
+    return true;
+  }
+
+  // ===== .loker — lowongan kerja sebenar (DuckDuckGo Lite, free) =====
+  if (cmd === 'loker') {
+    if ((args[0] || '').toLowerCase() === 'detail') {
+      const n = parseInt(args[1], 10);
+      const mine = SESS.userSessions(from, sender).filter((s) => s.kind === 'loker');
+      const s = mine[mine.length - 1];
+      const r = s && s.data.results && s.data.results[n - 1];
+      if (!r) { await reply('Nombor tak wujud. Taip .loker dulu untuk cari, lepas tu .loker detail <nombor>.'); return true; }
+      await reply(`💼 ${r.title}\nSumber: ${r.source}\nLink apply / detail:\n${r.url}${r.snippet ? `\n\n${r.snippet}` : ''}`);
+      return true;
+    }
+    const { keyword, kota } = parseLokerQuery(rest);
+    const kwLabel = [keyword, kota].filter(Boolean).join(' ');
+    await reply(`cari loker${kwLabel ? ` "${kwLabel}"` : ''} dulu, sekejap...`);
+    let results = [];
+    try { results = await LOKER.searchLoker({ keyword, kota }); } catch {}
+    if (!results.length) { await reply(LOKER.fallbackLinks(kwLabel)); return true; }
+    const sess = SESS.createSession(from, sender, 'loker', { results, kw: kwLabel });
+    const sent = await reply(`${LOKER.formatList(results, kwLabel)}\nSesi loker: ${sess.code} (orang lain boleh .join ${sess.code} untuk tengok sama)`);
+    try { if (sent && sent.key && sent.key.id) LM.trackFeatureReply(sent.key.id, 'loker', { code: sess.code }); } catch {}
+    return true;
+  }
+
+  // ===== .sesi / .join — sesi per person + boleh join =====
+  if (cmd === 'sesi') {
+    const sub = (args[0] || '').toLowerCase();
+    if (sub === 'keluar') {
+      const code = (args[1] || '').toUpperCase();
+      if (!code) { await reply('Guna: .sesi keluar <kod>\nContoh: .sesi keluar AB12'); return true; }
+      if (SESS.leaveSession(code, sender)) await reply(`Kau dah keluar sesi ${code}.`);
+      else await reply(`Sesi ${code} tak jumpa / kau memang tak join.`);
+      return true;
+    }
+    const list = SESS.userSessions(from, sender);
+    if (!list.length) {
+      await reply('Kau tak ada sesi aktif.\n\nSesi dibuat automatik bila kau guna .beasiswa / .loker / game tebak. Orang lain boleh join sesi kau dengan .join <kod>.\n\nContoh: .beasiswa -> sesi BEASISWA (kod dalam mesej) -> kawan taip .join <kod>.');
+      return true;
+    }
+    await reply(`📋 Sesi aktif kau (${list.length}):\n${list.map((s) => `- ${s.code} — ${SESS.KIND_NAME[s.kind] || s.kind} (${s.members.length} orang)${s.owner === sender ? ' (owner)' : ''}`).join('\n')}\n\nJoin sesi orang: .join <kod>\nKeluar: .sesi keluar <kod>\n\nSesi luput automatik selepas 2 jam.`);
+    return true;
+  }
+  if (cmd === 'join') {
+    const code = (args[0] || '').toUpperCase();
+    if (!code) { await reply('Guna: .join <kod>\nContoh: .join AB12\nKod ada dalam mesej sesi (beasiswa / loker / game).'); return true; }
+    const s = SESS.joinSession(code, sender);
+    if (!s) { await reply(`Sesi ${code} tak jumpa / dah luput. Minta owner sesi buat baru (.beasiswa / .loker).`); return true; }
+    await reply(`✅ Kau dah join sesi ${code} (${SESS.KIND_NAME[s.kind] || s.kind}, ${s.members.length} orang dalam sesi).\nReply mesej hasil sesi tu untuk sambung sama-sama.`);
+    return true;
+  }
+
+  // ===== .gitar / .chord / .tab / .tuning / .capo — nota gitar =====
+  if (cmd === 'gitar' || cmd === 'chord') {
+    const sub = (args[0] || '').toLowerCase();
+    if (sub === 'chord') {
+      const name = args.slice(1).join(' ').trim();
+      if (!name) {
+        await reply(`Guna: .gitar chord <nama chord>\nContoh: .gitar chord C | .gitar chord F | .gitar chord Bm\n\nChord yang ada: ${Object.keys(GITAR.CHORDS).join(', ')}`);
+        return true;
+      }
+      const d = GITAR.chordDiagram(name);
+      if (!d) { await reply(`Chord "${name}" tak ada dalam senarai.\nChord yang ada: ${Object.keys(GITAR.CHORDS).join(', ')}\n\nAtau taip .gitar <lagu> untuk chord lagu.`); return true; }
+      await reply(d);
+      return true;
+    }
+    if (sub === 'scale' || sub === 'skala') {
+      // Nama skala boleh 2 perkataan ("pentatonic minor") + root di hujung
+      const tail = args.slice(1).join(' ').trim();
+      let scaleName = tail.toLowerCase();
+      let root = 'A';
+      const rm = tail.match(/^(.*)\s+([A-G][#b]?)$/i);
+      if (rm) { scaleName = rm[1].toLowerCase(); root = rm[2].toUpperCase(); }
+      if (!scaleName) {
+        await reply('Guna: .gitar scale <nama> [root]\nContoh: .gitar scale pentatonic minor A | .gitar scale major C | .gitar scale blues E\n\nSkala yang ada: major, minor, pentatonic minor, pentatonic major, blues');
+        return true;
+      }
+      const info = GITAR.scaleInfo(scaleName, root);
+      if (!info) { await reply(`Skala "${scaleName}" tak ada. Yang ada: major, minor, pentatonic minor, pentatonic major, blues`); return true; }
+      await reply(info);
+      return true;
+    }
+    if (!rest) {
+      await reply('Guna:\n.gitar <lagu> — chord + lirik lagu (Ultimate Guitar)\n.gitar chord <nama> — diagram chord (contoh: .gitar chord C)\n.gitar scale <nama> [root] — skala (contoh: .gitar scale pentatonic minor A)\n.tab <lagu> — tab gitar\n.tuning — standard tuning + cara tune\n.capo [fret] — panduan capo + jadual transpose');
+      return true;
+    }
+    await reply(`cari chord "${rest}" dulu, sekejap...`);
+    try {
+      const results = await GITAR.searchUg(rest, 'Chords');
+      if (!results.length) { await reply(`Chord "${rest}" tak jumpa di Ultimate Guitar.\n\n${GITAR.ugSearchLinks(rest)}`); return true; }
+      const top = results[0];
+      const content = await GITAR.fetchUgTab(top.url);
+      const text = `🎸 ${top.song} - ${top.artist}\nChord (Ultimate Guitar, rating ${top.rating.toFixed(1)}${top.key ? `, key ${top.key}` : ''}):\n\n${GITAR.renderChords(content).slice(0, 3000)}\n\nSumber: ${top.url}\nReply mesej ni dengan "transpose +2" / "-1" untuk tukar key, atau "chord C" untuk diagram chord.`;
+      const sent = await reply(text);
+      try { if (sent && sent.key && sent.key.id) LM.trackFeatureReply(sent.key.id, 'gitar', { url: top.url, content, transpose: 0, title: `${top.song} - ${top.artist}` }); } catch {}
+    } catch (e) { await reply(`Chord "${rest}" tak dapat (${e.message}).\n\n${GITAR.ugSearchLinks(rest)}`); }
+    return true;
+  }
+  if (cmd === 'tab') {
+    if (!rest) { await reply('Guna: .tab <lagu>\nContoh: .tab wonderwall'); return true; }
+    await reply(`cari tab "${rest}" dulu, sekejap...`);
+    try {
+      const results = await GITAR.searchUg(rest, 'Tab');
+      if (!results.length) { await reply(`Tab "${rest}" tak jumpa di Ultimate Guitar.\n\n${GITAR.ugSearchLinks(rest)}`); return true; }
+      const top = results[0];
+      const content = await GITAR.fetchUgTab(top.url);
+      const sent = await reply(`🎸 TAB: ${top.song} - ${top.artist}\n(Ultimate Guitar, rating ${top.rating.toFixed(1)})\n\n${GITAR.renderChords(content).slice(0, 3000)}\n\nSumber: ${top.url}\nReply mesej ni dengan "transpose +2" / "-1" untuk tukar key.`);
+      try { if (sent && sent.key && sent.key.id) LM.trackFeatureReply(sent.key.id, 'gitar', { url: top.url, content, transpose: 0, title: `TAB: ${top.song} - ${top.artist}` }); } catch {}
+    } catch (e) { await reply(`Tab "${rest}" tak dapat (${e.message}).\n\n${GITAR.ugSearchLinks(rest)}`); }
+    return true;
+  }
+  if (cmd === 'tuning') {
+    await reply(GITAR.TUNING_TEXT);
+    return true;
+  }
+  if (cmd === 'capo') {
+    const n = args[0];
+    if (!n) { await reply(GITAR.CAPO_GUIDE); return true; }
+    const t = GITAR.capoTable(n);
+    if (!t) { await reply('Guna: .capo <fret 1-7>\nContoh: .capo 2'); return true; }
+    await reply(t);
+    return true;
+  }
+
   // ===== .fitur (300-command registry) =====
   if (cmd === 'fitur' || cmd === 'features') {
     const page = parseInt(args[0], 10) || 1;
@@ -984,7 +1237,8 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
       const out = await REG.runRegistry(reg, args, { from, sender });
       if (out && typeof out === 'object' && out.tebak) {
         setQuiz(from, { type: 'tebak', q: out.clue, clue: out.clue, answer: out.answer });
-        await reply(`🤔 Tebak ${out.category}!\nClue: ${out.clue}\nJawab dengan .jawab <jawapan>`);
+        const sentReg = await reply(`🤔 Tebak ${out.category}!\nClue: ${out.clue}\nJawab dengan .jawab <jawapan> atau reply mesej ni dengan jawapan.`);
+        try { if (sentReg && sentReg.key && sentReg.key.id) LM.trackFeatureReply(sentReg.key.id, 'quiz', {}); } catch {}
         return true;
       }
       if (out) await reply(String(out));
@@ -996,7 +1250,123 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
   return false;
 }
 
-module.exports = { handleExtra, processQueue, bumpStats, scheduleReminder, scheduleAllReminders, getAfk, setAfk, clearAfk, getQuiz, setQuiz, clearQuiz, fiturPage, sendCatalog, catalogText };
+// ---------- reply-to-CONTINUE: sambung fitur dari reply mesej hasil bot ----------
+// Dipanggil dari index.js bila user reply-quote mesej fitur yang di-track
+// (data/feature-replies.json). Bukan command — teks biasa jadi input lanjutan.
+// feat = { kind, data }. Return true kalau berjaya handle.
+async function continueFeature(sock, from, msg, feat, text, ctx) {
+  const { reply, sender, senderName } = ctx;
+  const t = String(text || '').trim();
+  if (!t) return false;
 
+  // --- beasiswa: reply nama / nombor -> detail ---
+  if (feat.kind === 'beasiswa') {
+    const data = loadBeasiswa();
+    const list = data.items || [];
+    const n = parseInt(t, 10);
+    let b = null;
+    if (!isNaN(n) && feat.data.list && feat.data.list[n - 1]) b = list.find((x) => x.id === feat.data.list[n - 1]);
+    if (!b) b = findBeasiswa(list, t);
+    if (!b) { await reply(`Beasiswa "${t}" tak jumpa dalam senarai ni. Taip .beasiswa untuk senarai penuh, atau .beasiswa cari ${t}.`); return true; }
+    await reply(beasiswaDetail(b));
+    return true;
+  }
 
-module.exports = { handleExtra, processQueue, bumpStats, scheduleReminder, scheduleAllReminders, getAfk, setAfk, clearAfk, getQuiz, setQuiz, clearQuiz, fiturPage, sendCatalog, catalogText };
+  // --- loker: reply nombor -> detail; reply keyword baru -> cari lagi (dalam sesi) ---
+  if (feat.kind === 'loker') {
+    const s = SESS.getSession(feat.data.code);
+    if (!s) { await reply('Sesi loker ni dah luput (2 jam). Taip .loker <keyword> untuk cari baru.'); return true; }
+    const n = parseInt(t, 10);
+    if (!isNaN(n) && s.data.results && s.data.results[n - 1]) {
+      const r = s.data.results[n - 1];
+      await reply(`💼 ${r.title}\nSumber: ${r.source}\nLink apply / detail:\n${r.url}${r.snippet ? `\n\n${r.snippet}` : ''}`);
+      return true;
+    }
+    if (/^(next|lanjut|lagi|more)$/i.test(t)) {
+      await reply('Senarai ni dah habis (8 hasil). Taip .loker <keyword lain> untuk cari baru.');
+      return true;
+    }
+    // Cari baru dalam sesi yang sama
+    const { keyword, kota } = parseLokerQuery(t);
+    let results = [];
+    try { results = await LOKER.searchLoker({ keyword, kota }); } catch {}
+    if (!results.length) { await reply(LOKER.fallbackLinks(t)); return true; }
+    SESS.updateSession(s.code, { results, kw: t });
+    const sent = await reply(`${LOKER.formatList(results, t)}\nSesi loker: ${s.code}`);
+    try { if (sent && sent.key && sent.key.id) LM.trackFeatureReply(sent.key.id, 'loker', { code: s.code }); } catch {}
+    return true;
+  }
+
+  // --- docx-template: reply maklumat (satu baris satu field) -> generate .docx ---
+  if (feat.kind === 'docx-template') {
+    const tplDef = DOCX.TEMPLATES[feat.data.template];
+    if (!tplDef) return false;
+    let vals = t.split('\n').map((x) => x.trim());
+    if (vals.length === 1 && vals[0].includes('|')) vals = vals[0].split('|').map((x) => x.trim());
+    try {
+      const buf = DOCX.buildDocx({ title: tplDef.title, author: senderName || 'Merlyn', paras: tplDef.build(vals) });
+      const outDir = path.join(DATA, 'out');
+      fs.mkdirSync(outDir, { recursive: true });
+      const file = path.join(outDir, `${DOCX.safeFilename(tplDef.title)}-${Date.now().toString(36)}.docx`);
+      fs.writeFileSync(file, buf);
+      await sock.sendMessage(from, { document: fs.readFileSync(file), mimetype: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', fileName: `${DOCX.safeFilename(tplDef.title)}.docx` }, { quoted: msg });
+      try { fs.unlinkSync(file); } catch {}
+      await reply(`Siap! Fail ${tplDef.title} (.docx) kat atas. Nak ubah, reply template asal dengan maklumat baru.`);
+    } catch (e) { await reply(`docx gagal: ${e.message}`); }
+    return true;
+  }
+
+  // --- gitar: reply "transpose +2" / "-1" / "chord C" ---
+  if (feat.kind === 'gitar') {
+    const m = t.match(/transpose\s*([+-]?\d+)|^([+-]\d+)$/i);
+    if (m) {
+      const n = parseInt(m[1] || m[2], 10);
+      const newT = (feat.data.transpose || 0) + n;
+      const transposed = GITAR.transposeContent(feat.data.content || '', newT);
+      const sent = await reply(`🎸 ${feat.data.title || ''} (transpose ${newT > 0 ? '+' : ''}${newT}):\n\n${GITAR.renderChords(transposed).slice(0, 3000)}\n\nSumber: ${feat.data.url || ''}\nReply "transpose +1" / "-1" untuk tukar lagi.`);
+      try { if (sent && sent.key && sent.key.id) LM.trackFeatureReply(sent.key.id, 'gitar', { ...feat.data, transpose: newT }); } catch {}
+      return true;
+    }
+    const cm = t.match(/^chord\s+(.+)$/i);
+    if (cm) {
+      const d = GITAR.chordDiagram(cm[1].trim());
+      await reply(d || `Chord "${cm[1].trim()}" tak ada. Chord yang ada: ${Object.keys(GITAR.CHORDS).join(', ')}`);
+      return true;
+    }
+    await reply('Reply mesej ni dengan "transpose +2" / "-1" untuk tukar key, atau "chord C" untuk diagram chord.');
+    return true;
+  }
+
+  // --- quiz: reply jawapan -> sama macam .jawab ---
+  if (feat.kind === 'quiz') {
+    const q = getQuiz()[from];
+    const ans = t.toLowerCase();
+    if (!q) { await reply('Soalan quiz ni dah tamat. Taip .math / .tebak <kategori> / .tebak lagu untuk mula baru.'); return true; }
+    if (q.type === 'math') {
+      if (ans === q.answer) {
+        const score = (q.score || 0) + 1;
+        clearQuiz(from);
+        await reply(`🎉 Betul! ${q.q} = ${q.answer}\nSkor kau: ${score}`);
+      } else {
+        await reply(`Salah, cuba lagi! ${q.q} = ?`);
+      }
+      return true;
+    }
+    if (q.type === 'tebak' || q.type === 'tebaklagu') {
+      const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9 ]/g, '').trim();
+      const correct = norm(q.answer);
+      if (norm(ans) === correct || (norm(ans).includes(correct) && norm(ans).length > 3) || (correct.includes(norm(ans)) && norm(ans).length > 3)) {
+        clearQuiz(from);
+        await reply(`🎉 Betul! Jawapannya: ${q.answer}`);
+      } else {
+        await reply(`Salah, cuba lagi!\nClue: ${q.clue || q.q}`);
+      }
+      return true;
+    }
+    return true;
+  }
+
+  return false;
+}
+
+module.exports = { handleExtra, processQueue, bumpStats, scheduleReminder, scheduleAllReminders, getAfk, setAfk, clearAfk, getQuiz, setQuiz, clearQuiz, fiturPage, sendCatalog, catalogText, continueFeature, loadBeasiswa, beasiswaDetail, findBeasiswa };

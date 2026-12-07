@@ -26,6 +26,7 @@ const museBridge = require('./muse-bridge');
 const playMod = require('./play');
 const { playSong, playVideo, previewSong } = playMod;
 const X = require('./commands-extra');
+const CATALOG = require('./command-catalog');
 const X1 = require('./extras');
 const X2 = require('./extras2');
 const customAi = require('./custom-ai');
@@ -178,15 +179,19 @@ ${config.prefix}fitur [n] - senarai semua 300 fitur (taip .fitur 2, .fitur 3...)
 ${config.prefix}catalog - katalog butang: Lagu / Game / Tools / Student / Bisnes / Indo
 
 lagu: ${config.prefix}lirik <lagu> | ${config.prefix}top | ${config.prefix}top indo | ${config.prefix}karaoke <lagu> | ${config.prefix}queue | ${config.prefix}sound <nama>
+musik: ${config.prefix}gitar <lagu> | ${config.prefix}gitar chord <nama> | ${config.prefix}gitar scale <nama> [root] | ${config.prefix}tab <lagu> | ${config.prefix}tuning | ${config.prefix}capo [fret]
 game: ${config.prefix}game teka nombor | ${config.prefix}teka <nombor> | ${config.prefix}game snake | ${config.prefix}math | ${config.prefix}jawab <jawapan> | ${config.prefix}tebak <kategori> | ${config.prefix}tebak lagu | ${config.prefix}truth | ${config.prefix}dare
 tools: ${config.prefix}kira <kiraan> | ${config.prefix}qr <teks> | ${config.prefix}short <link> | ${config.prefix}translate <teks> | ${config.prefix}cuaca <bandar> | ${config.prefix}kurs USD | ${config.prefix}crypto btc | ${config.prefix}emas | ${config.prefix}tts <teks> | ${config.prefix}movie <tajuk> | ${config.prefix}anime <tajuk> | ${config.prefix}meme | ${config.prefix}wallpaper
 info: ${config.prefix}jadual [bandar] | ${config.prefix}horoskop <zodiak> | ${config.prefix}joke | ${config.prefix}quote | ${config.prefix}waktu | ${config.prefix}stats | ${config.prefix}berita | ${config.prefix}resep <makanan> | ${config.prefix}fakta
 fun: ${config.prefix}random 1-100 | ${config.prefix}pilih a | b | ${config.prefix}flip | ${config.prefix}dadu | ${config.prefix}nama | ${config.prefix}pantun | ${config.prefix}doa | ${config.prefix}zikir | ${config.prefix}siapa <nama> | ${config.prefix}rate <nama> | ${config.prefix}salam
-student: ${config.prefix}humanize <teks> | ${config.prefix}tulis <teks> | ${config.prefix}ringkas <teks> | ${config.prefix}tugasan <apa> <tarikh> | ${config.prefix}tugasan saya | ${config.prefix}jadual saya | ${config.prefix}nota saya | ${config.prefix}ejaan <teks>
+student: ${config.prefix}humanize <teks> | ${config.prefix}tulis <teks> | ${config.prefix}ringkas <teks> | ${config.prefix}tugasan <apa> <tarikh> | ${config.prefix}tugasan saya | ${config.prefix}jadual saya | ${config.prefix}nota saya | ${config.prefix}ejaan <teks> | ${config.prefix}beasiswa [nama] | ${config.prefix}docx <tajuk> | <isi>
+kerjaya: ${config.prefix}loker [keyword] [kota] | ${config.prefix}loker admin Jakarta | ${config.prefix}loker detail <nombor>
 bisnes: ${config.prefix}bisnes <produk> <harga> | ${config.prefix}produk saya | ${config.prefix}invoice <nama> <item> <harga> | ${config.prefix}meet <tajuk> <tarikh> <masa>
 indo: ${config.prefix}lagu indo | ${config.prefix}nama indo | ${config.prefix}cuaca indo <kota> | ${config.prefix}jadwal sholat <kota>
-grup: ${config.prefix}simpan <teks> | ${config.prefix}ingat | ${config.prefix}reminder 10m <apa> | ${config.prefix}poll <soalan> | <pilihan> | ${config.prefix}afk <sebab> | ${config.prefix}back | ${config.prefix}tagall (owner) | ${config.prefix}hidetag (owner)
-ai: ${config.prefix}ai status | ${config.prefix}setai <url> <key> (owner) | ${config.prefix}pilihai <nombor> (owner) | ${config.prefix}hapusai (owner) | ${config.prefix}autoupdate on/off (owner)
+grup: ${config.prefix}simpan <teks> | ${config.prefix}ingat | ${config.prefix}reminder 10m <apa> | ${config.prefix}poll <soalan> | <pilihan> | ${config.prefix}afk <sebab> | ${config.prefix}back | ${config.prefix}tagall (owner) | ${config.prefix}hidetag (owner) | ${config.prefix}sesi | ${config.prefix}join <kod>
+ai: ${config.prefix}ai status | ${config.prefix}ai cara guna <command> | ${config.prefix}panduan <command> | ${config.prefix}setai <url> <key> (owner) | ${config.prefix}pilihai <nombor> (owner) | ${config.prefix}hapusai (owner) | ${config.prefix}autoupdate on/off (owner)
+
+reply untuk sambung: reply mesej hasil bot (beasiswa / loker / quiz / docx template) dengan teks biasa — bot sambung fitur tu. Sesi per person, tapi kawan boleh join dengan ${config.prefix}join <kod>.
 
 target boleh jadi:
 semua, tajuk, harga, deskripsi, stok, gambar
@@ -364,6 +369,14 @@ async function start() {
         if (!text.startsWith(config.prefix) && text.trim()) text = `${config.prefix}ai ${text.trim()}`;
       }
     }
+    // Reply-to-CONTINUE (feature): reply mesej hasil fitur -> sambung fitur tu.
+    // Hanya kalau quoted mesej tu mesej fitur yang di-track (bukan jawapan AI)
+    // dan user taip teks biasa (bukan command).
+    let featureCtx = null;
+    if (!followUpCtx) {
+      const feat = LM.isReplyToFeature(ctxInfo, sock.user?.id || '');
+      if (feat && !text.startsWith(config.prefix) && text.trim()) featureCtx = feat;
+    }
     // Foto tanpa caption: simpan senyap untuk .ai baca foto tadi (grup authorized saja)
     if (imageMsg && !text.startsWith(config.prefix) && groups.isAuthorized(from)) {
       try {
@@ -390,6 +403,15 @@ async function start() {
         const a = afk[mentionedAfk[0]];
         try { await sock.sendMessage(from, { text: `dia AFK: ${a.reason || 'AFK'}` }, { quoted: msg }); } catch {}
       }
+    }
+    // Reply-to-CONTINUE: jalankan sambungan fitur (beasiswa / loker / quiz / docx)
+    if (featureCtx) {
+      if (!groups.isAuthorized(from)) return;
+      const replyFn = (t) => sock.sendMessage(from, { text: t }, { quoted: msg });
+      try {
+        const handled = await X.continueFeature(sock, from, msg, featureCtx, text, { reply: replyFn, sender, senderName: sender, isOwner, imageBuffer: null, imageMime: null, groupName: '' });
+        if (handled) return;
+      } catch (e) { await replyFn(`gagal: ${e.message}`); return; }
     }
     if (!text.startsWith(config.prefix)) return;
 
@@ -624,6 +646,19 @@ async function start() {
           if (!isOwner) { await reply(`Muse bridge: ${MUSE_BRIDGE ? 'on' : 'off'}\nStatus penuh owner saja.`); return; }
           await reply(`AI status:\n${lines.join('\n')}`);
           return;
+        }
+        // ---- .ai cara guna <command> — jawab dari katalog, tak perlu bridge ----
+        // Wajib AI guide cara guna semua: .ai cara guna play / beasiswa / loker...
+        {
+          const m = question.match(/cara guna|panduan|macam mana (?:guna|pakai)|how (?:to|do i) use/i);
+          if (m) {
+            const after = question.slice(m.index + m[0].length).trim().replace(/^\.?/, '');
+            const cand = (after.split(/[\s,?!.]+/)[0] || '').toLowerCase();
+            const g = CATALOG.findCommand(cand);
+            if (g) { await reply(tpl.panduan(g)); return; }
+            await reply('Nak panduan command mana?\nContoh: .ai cara guna play\nAtau taip .panduan <command> — contoh: .panduan beasiswa\nTaip .fitur untuk senarai semua command.');
+            return;
+          }
         }
         // ---- Vision: foto dalam mesej yang sama, atau foto tadi ----
         const cached = lastImage.get(from);

@@ -105,6 +105,26 @@ Taip .menu untuk menu grup AI.`,
 
   // String, bukan function — guna terus: T.error
   error: 'Maaf, sistem error jap. Cuba lagi atau taip .menu',
+
+  // Panduan cara guna command — T-object pattern (dipakai .panduan + .ai cara guna).
+  // guide: { name, cat, usage, example, desc }
+  panduan: (g) => `Panduan: .${g.name} [${g.cat}]
+
+Cara guna:
+${g.usage}
+
+Contoh:
+${g.example}
+
+${g.desc || ''}
+
+Reply mesej hasil fitur untuk sambung (contoh: reply senarai .beasiswa dengan nama beasiswa).
+Taip .panduan <command> untuk panduan command lain, atau .fitur untuk senarai semua.`,
+
+  panduanNotFound: (name) => `Command ".${name}" tak jumpa.
+
+Taip .fitur untuk senarai semua command, atau .panduan <command> untuk command lain.
+Contoh: .panduan play | .panduan beasiswa | .panduan loker`,
 };
 
 module.exports = T;

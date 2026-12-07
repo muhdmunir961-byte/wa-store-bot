@@ -135,4 +135,38 @@ function isReplyToAi(ctxInfo, botId) {
   return getAiReply(ctxInfo.stanzaId);
 }
 
-module.exports = { detectLang, LANG_NAME, LANG_LINE, getGroupLang, setGroupLang, recordAiExchange, getAiContext, trackAiReply, getAiReply, isReplyToAi, loadAiReplies };
+// ---------- reply-to-CONTINUE (feature): reply mesej hasil fitur -> sambung fitur tu ----------
+// Bukan AI saja: reply senarai .beasiswa dengan nama -> detail beasiswa;
+// reply senarai .loker dengan nombor -> detail loker; reply template .docx
+// dengan maklumat -> generate docx; reply soalan quiz -> jawab quiz.
+// Track dalam data/feature-replies.json (50 terakhir), sama pattern dengan ai-replies.
+const FEATURE_REPLIES_FILE = path.join(DATA, 'feature-replies.json');
+let featureReplies = null;
+function loadFeatureReplies() {
+  if (featureReplies) return featureReplies;
+  featureReplies = new Map();
+  const arr = readJson(FEATURE_REPLIES_FILE, []);
+  for (const e of arr) if (e && e.id) featureReplies.set(e.id, e);
+  return featureReplies;
+}
+function trackFeatureReply(id, kind, data) {
+  if (!id || !kind) return;
+  const map = loadFeatureReplies();
+  map.set(String(id), { id: String(id), kind, data: data || {}, at: new Date().toISOString() });
+  const arr = [...map.values()].slice(-50);
+  featureReplies = new Map(arr.map((e) => [e.id, e]));
+  writeJson(FEATURE_REPLIES_FILE, arr);
+}
+function getFeatureReply(id) {
+  if (!id) return null;
+  return loadFeatureReplies().get(String(id)) || null;
+}
+function isReplyToFeature(ctxInfo, botId) {
+  if (!ctxInfo || !ctxInfo.quotedMessage || !ctxInfo.stanzaId) return null;
+  const digits = (j) => String(j || '').split(':')[0].replace(/\D/g, '');
+  const qParticipant = ctxInfo.participant || '';
+  if (digits(qParticipant) !== digits(botId)) return null;
+  return getFeatureReply(ctxInfo.stanzaId);
+}
+
+module.exports = { detectLang, LANG_NAME, LANG_LINE, getGroupLang, setGroupLang, recordAiExchange, getAiContext, trackAiReply, getAiReply, isReplyToAi, loadAiReplies, trackFeatureReply, getFeatureReply, isReplyToFeature, loadFeatureReplies };
