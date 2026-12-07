@@ -161,11 +161,8 @@ async function start() {
     // atau @lid (participantAlt ada nombor phone sebenar). Banding digit saja.
     const normDigits = (j) => String(j || '').split(':')[0].split('@')[0].replace(/\D/g, '');
     const ownerDigits = normDigits(config.ownerNumber);
-    const senderAlt = msg.key.participantAlt || inner.extendedTextMessage?.contextInfo?.participant || '';
+    const senderAlt = msg.key.participantAlt || '';
     const isOwner = !!ownerDigits && (normDigits(sender) === ownerDigits || normDigits(senderAlt) === ownerDigits || normDigits(from) === ownerDigits);
-    if (text.startsWith(config.prefix) && (text.slice(config.prefix.length).trim().split(/\s+/)[0] || '').toLowerCase() === 'auth') {
-      console.log(`.auth cuba: sender=${sender} alt=${senderAlt} owner=${config.ownerNumber} isOwner=${isOwner}`);
-    }
     const isGroup = from.endsWith('@g.us');
     // NO DM: bot hanya layan grup. DM di-ignore senyap, tak reply.
     if (!isGroup) return;
