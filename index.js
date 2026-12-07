@@ -138,6 +138,7 @@ async function start() {
     if (qr) {
       console.log('\n📱 Scan QR ini dengan WhatsApp > Linked Devices:\n');
       qrcode.generate(qr, { small: true });
+      try { require('fs').writeFileSync('data/qr.txt', qr); console.log('QR_SAVED_TO data/qr.txt'); } catch {}
     }
     if (connection === 'open') {
       console.log('✅ Bot dah connect ke WhatsApp!');
@@ -156,7 +157,15 @@ async function start() {
 
     const from = msg.key.remoteJid;
     const sender = msg.key.participant || from;
-    const isOwner = !!config.ownerNumber && sender === config.ownerNumber;
+    // Owner check: normalisasi JID — Baileys kadang bagi 6014...:12@s.whatsapp.net
+    // atau @lid (participantAlt ada nombor phone sebenar). Banding digit saja.
+    const normDigits = (j) => String(j || '').split(':')[0].split('@')[0].replace(/\D/g, '');
+    const ownerDigits = normDigits(config.ownerNumber);
+    const senderAlt = msg.key.participantAlt || inner.extendedTextMessage?.contextInfo?.participant || '';
+    const isOwner = !!ownerDigits && (normDigits(sender) === ownerDigits || normDigits(senderAlt) === ownerDigits || normDigits(from) === ownerDigits);
+    if (text.startsWith(config.prefix) && (text.slice(config.prefix.length).trim().split(/\s+/)[0] || '').toLowerCase() === 'auth') {
+      console.log(`.auth cuba: sender=${sender} alt=${senderAlt} owner=${config.ownerNumber} isOwner=${isOwner}`);
+    }
     const isGroup = from.endsWith('@g.us');
     // NO DM: bot hanya layan grup. DM di-ignore senyap, tak reply.
     if (!isGroup) return;
