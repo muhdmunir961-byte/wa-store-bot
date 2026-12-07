@@ -152,8 +152,7 @@ prefix: ${config.prefix} - bot open, semua orang boleh guna
 arahan:
 ${config.prefix}help - tunjuk menu ini
 ${config.prefix}ping - test bot hidup ke tak
-${config.prefix}katalog - katalog topup game Meyrn (jualan)
-${config.prefix}promo - promo hari ini
+${config.prefix}katalog - katalog fitur grup (bukan jualan)
 ${config.prefix}bahasa [ms|id|en] - bahasa default grup (taip .bahasa saja untuk tengok)
 ${config.prefix}scarp <url> - scrape semua (tajuk, harga & deskripsi)
 ${config.prefix}scarp <url> <target> - scrape target saja
@@ -170,15 +169,7 @@ ${config.prefix}ai <soalan> - AI full control: boleh jawab, boleh scrape sendiri
   reply: reply mesej jawapan AI untuk follow-up (tak perlu taip .ai lagi)
   bahasa: AI jawab ikut bahasa soalan (BM / Indonesia / English) atau .bahasa grup
 ${config.prefix}sites - senarai website yang dah dikonfigurasi
-${config.prefix}menu - menu store
-${config.prefix}order - format order
-${config.prefix}games - senarai game topup (Digiflazz)
-${config.prefix}harga <game> [pack] - harga topup, contoh: .harga ml 86
-${config.prefix}topup <game> <pack> <id> [zone] - order topup, contoh: .topup ml 86 12345678 1234
-${config.prefix}status <ref> - check status order, contoh: .status DG-20261207-AB12
-${config.prefix}saldo - baki Digiflazz (owner saja)
-${config.prefix}confirm <ref> - owner confirm bayar, baru bot hantar ke Digiflazz
-${config.prefix}bayar <ref> - hantar foto resit dengan caption ni, bot baca + auto-topup kalau match
+${config.prefix}menu - menu grup AI
 ${config.prefix}auth - owner authorize grup ni (auto-detect nama grup)
 ${config.prefix}unauth - owner buang authorization grup ni
 ${config.prefix}groups - senarai grup authorized (owner saja)
@@ -208,8 +199,11 @@ ${config.prefix}scarp https://example.com/produk/123 .product-price
 ${config.prefix}scarp https://example.com/produk/123 harga dynamic
 `;
 
-// Katalog jualan Meyrn — dari templates.js (tpl.katalog), semua tentang
-// jualan saja. Katalog lama "Kyra Store" dah DIBUANG (kedai lain, bukan Meyrn).
+// Katalog FITUR grup AI — dari templates.js (tpl.katalog). BUKAN jualan:
+// grup ni AI-auto saja, topup/jualan adalah track berasingan (bot store lain).
+// Command Digiflazz (.games/.harga/.topup/.status/.saldo/.confirm/.bayar)
+// masih wujud dalam kod untuk track store berasingan, tapi TIDAK disenaraikan
+// dalam .help grup ni.
 
 // .play / .yt body — dipisah jadi fungsi supaya queue boleh panggil dia
 // (processQueue panggil doPlaySong untuk lagu seterusnya dalam queue).
@@ -739,11 +733,14 @@ async function start() {
         return;
       }
 
-      // ---- Digiflazz store ----
+      // ---- Menu grup AI ----
       if (cmd === 'menu') { await reply(tpl.menu()); return; }
-      if (cmd === 'order') { await reply(tpl.orderFormat()); return; }
-      if (cmd === 'promo') { await reply(tpl.promo(args.join(' '))); return; }
-      if (cmd === 'admin') { await reply(tpl.admin()); return; }
+      // Jualan / topup BUKAN dalam grup ni (AI-auto saja) — command ni
+      // diarahkan ke track store berasingan, bukan diproses kat sini.
+      if (cmd === 'order' || cmd === 'promo' || cmd === 'admin') {
+        await reply('Grup ni AI saja, takde jualan / topup kat sini.\nTopup game di bot store berasingan.\nTaip .menu untuk menu grup AI.');
+        return;
+      }
 
       if (cmd === 'games') {
         if (!digiflazz.configured()) { await reply('Digiflazz belum setup. Isi DIGIFLAZZ_USERNAME + DIGIFLAZZ_API_KEY dalam .env'); return; }

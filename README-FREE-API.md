@@ -43,7 +43,9 @@ curl -X POST http://localhost:3002/send-media \
 # Senarai template Meyrn
 curl http://localhost:3002/templates
 
-# Hantar template (welcome / menu / orderFormat / closing / paymentReceived / orderSuccess / orderFailed)
+# Hantar template grup AI (welcome / menu / katalog / aiHelp / musicHelp / closing)
+# Nota: template JUALAN (order, bayar, harga, promo) dah dibuang — grup ni
+# AI-auto saja, jualan/topup adalah track berasingan.
 curl -X POST http://localhost:3002/template \
   -H "x-api-key: KEY" -H "Content-Type: application/json" \
   -d '{"target":"120363429604436653@g.us","name":"menu"}'
@@ -68,4 +70,4 @@ dalam `error`).
 - `send.js` — `kirim(target, pesan)` + `kirimMedia(...)`, init dengan socket bot
 - `api-server.js` — HTTP server (Node http saja, tiada express)
 - `free-api-config.js` — baca env (FREE_API_KEY, FREE_API_PORT, ADMIN_NO, CHANNEL)
-- `templates.js` — template Meyrn (sedia ada)
+- `templates.js` — template grup AI Meyrn (bukan jualan)
