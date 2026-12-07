@@ -1,0 +1,479 @@
+// index.js — Bot WhatsApp (Baileys) + scraping
+require('dotenv').config();
+const qrcode = require('qrcode-terminal');
+const pino = require('pino');
+const {
+  default: makeWASocket,
+  useMultiFileAuthState,
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  downloadMediaMessage,
+} = require('@whiskeysockets/baileys');
+
+const config = require('./config');
+const { scrapeTarget } = require('./scraper');
+const { saveData } = require('./store');
+const { runAgent, aiDefaults } = require('./ai');
+const { searchGoogle, searchNews, formatResults } = require('./serpapi');
+const digiflazz = require('./digiflazz');
+const tpl = require('./templates');
+const groups = require('./groups');
+const { askVision } = require('./vision');
+const payment = require('./payment');
+const museBridge = require('./muse-bridge');
+const MUSE_BRIDGE = process.env.MUSE_BRIDGE !== 'false'; // default ON: .ai dijawab Muse (celyn cinta) via queue bridge
+// Foto terakhir setiap grup — untuk .ai baca foto tadi (foto dihantar dulu, .ai kemudian)
+const lastImage = new Map(); // jid -> { buffer, mime, at }
+
+const HELP_TEXT = `${config.botName}
+prefix: ${config.prefix} - bot open, semua orang boleh guna
+
+arahan:
+${config.prefix}help - tunjuk menu ini
+${config.prefix}ping - test bot hidup ke tak
+${config.prefix}katalog - katalog kyra store
+${config.prefix}scarp <url> - scrape semua (tajuk, harga & deskripsi)
+${config.prefix}scarp <url> <target> - scrape target saja
+${config.prefix}scarp <url> <target> dynamic - guna browser (untuk web JS berat)
+${config.prefix}cari <soalan> - carian Google (SerpApi)
+${config.prefix}berita <topik> - Google News (SerpApi)
+${config.prefix}ai <soalan> - AI full control: boleh jawab, boleh scrape sendiri bila perlu
+  contoh: ${config.prefix}ai berapa harga di https://example.com/produk/123 ?
+  foto: hantar foto dengan caption ${config.prefix}ai baca foto ni - AI akan baca foto tu
+${config.prefix}sites - senarai website yang dah dikonfigurasi
+${config.prefix}menu - menu store
+${config.prefix}order - format order
+${config.prefix}games - senarai game topup (Digiflazz)
+${config.prefix}harga <game> [pack] - harga topup, contoh: .harga ml 86
+${config.prefix}topup <game> <pack> <id> [zone] - order topup, contoh: .topup ml 86 12345678 1234
+${config.prefix}status <ref> - check status order, contoh: .status DG-20261207-AB12
+${config.prefix}saldo - baki Digiflazz (owner saja)
+${config.prefix}confirm <ref> - owner confirm bayar, baru bot hantar ke Digiflazz
+${config.prefix}bayar <ref> - hantar foto resit dengan caption ni, bot baca + auto-topup kalau match
+${config.prefix}auth - owner authorize grup ni (auto-detect nama grup)
+${config.prefix}unauth - owner buang authorization grup ni
+${config.prefix}groups - senarai grup authorized (owner saja)
+
+target boleh jadi:
+semua, tajuk, harga, deskripsi, stok, gambar
+atau CSS selector, contoh: .product-price
+
+contoh:
+${config.prefix}scarp https://example.com/produk/123
+${config.prefix}scarp https://example.com/produk/123 harga
+${config.prefix}scarp https://example.com/produk/123 .product-price
+${config.prefix}scarp https://example.com/produk/123 harga dynamic
+`;
+
+// Katalog Kyra Store — senarai dari mesej contoh yang Kjj kongsi 2026-11-25,
+// dalam gaya minimal (teks biasa saja). Edit senarai ini dalam config.js
+// kalau item bertambah / berubah; jangan letak harga di sini.
+const KATALOG_TEXT = `catalogue - kyra store
+- am prem
+- app editing
+- app stream
+- cara topup
+- cn season
+- create akun
+- create sq
+- dm ganda
+- dm ml
+- format canva
+- format create sq
+- format gift
+- format kebsos
+- format ml
+- format rt
+- format sl
+- free fire
+- freya m8
+- genshin impact
+- gift charisma
+- gift item
+- joki fish it
+- kebsos tiktok
+- kebsos yt
+- mcgg
+- pay
+- po granger
+- po lylia
+- promo dm
+- pubg
+- redfinger
+- robux usn
+- roomtour
+- skin valentine
+- spotify
+- starlight
+
+happy shopping
+charm - kyra store`;
+
+async function start() {
+  const { state, saveCreds } = await useMultiFileAuthState('auth');
+  const { version } = await fetchLatestBaileysVersion();
+
+  const sock = makeWASocket({
+    version,
+    auth: state,
+    logger: pino({ level: 'silent' }),
+    browser: ['WA Scraper Bot', 'Chrome', '1.0.0'],
+  });
+
+  sock.ev.on('creds.update', saveCreds);
+
+  // Pairing code (untuk hosting / Coolify — QR dalam log susah nak scan).
+  // Set WA_PAIRING_CODE_PHONE=60123456789 (nombor bot, tanpa +), bot akan
+  // print 8-digit code. Masukkan kat WhatsApp > Linked Devices > Link with phone number.
+  if (!state.creds.registered && process.env.WA_PAIRING_CODE_PHONE) {
+    setTimeout(async () => {
+      try {
+        const code = await sock.requestPairingCode(process.env.WA_PAIRING_CODE_PHONE.replace(/\D/g, ''));
+        console.log('\nPairing code (8 digit):', code, '\n');
+      } catch (e) { console.log('Pairing code gagal:', e.message); }
+    }, 3000);
+  }
+
+  sock.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
+    if (qr) {
+      console.log('\n📱 Scan QR ini dengan WhatsApp > Linked Devices:\n');
+      qrcode.generate(qr, { small: true });
+    }
+    if (connection === 'open') {
+      console.log('✅ Bot dah connect ke WhatsApp!');
+    }
+    if (connection === 'close') {
+      const shouldReconnect =
+        lastDisconnect?.error?.output?.statusCode !== DisconnectReason.loggedOut;
+      console.log('❌ Connection tutup. Reconnect?', shouldReconnect);
+      if (shouldReconnect) start();
+    }
+  });
+
+  sock.ev.on('messages.upsert', async ({ messages }) => {
+    const msg = messages[0];
+    if (!msg.message || msg.key.fromMe) return;
+
+    const from = msg.key.remoteJid;
+    const sender = msg.key.participant || from;
+    const isOwner = !!config.ownerNumber && sender === config.ownerNumber;
+    const isGroup = from.endsWith('@g.us');
+    // NO DM: bot hanya layan grup. DM di-ignore senyap, tak reply.
+    if (!isGroup) return;
+    const inner = msg.message.viewOnceMessageV2?.message || msg.message.viewOnceMessage?.message || msg.message;
+    const imageMsg = inner.imageMessage;
+    let text =
+      inner.conversation ||
+      inner.extendedTextMessage?.text ||
+      imageMsg?.caption ||
+      inner.videoMessage?.caption ||
+      '';
+    // Tag @bot = panggil Muse macam normal user: tukar jadi .ai <soalan>
+    const ctxInfo = inner.extendedTextMessage?.contextInfo || inner.imageMessage?.contextInfo || {};
+    const mentionedJid = ctxInfo.mentionedJid || [];
+    const botId = (sock.user?.id || '').split(':')[0];
+    const isMentioned = botId && mentionedJid.some((j) => String(j).split(':')[0] === botId || String(j).startsWith(botId));
+    if (isMentioned && !text.startsWith(config.prefix)) {
+      const q = text.replace(/@\d+/g, '').trim();
+      if (q) text = `${config.prefix}ai ${q}`;
+    }
+    // Foto tanpa caption: simpan senyap untuk .ai baca foto tadi (grup authorized saja)
+    if (imageMsg && !text.startsWith(config.prefix) && groups.isAuthorized(from)) {
+      try {
+        const buf = await downloadMediaMessage(msg, 'buffer', {}, { logger: pino({ level: 'silent' }) });
+        if (buf && buf.length < 5 * 1024 * 1024) lastImage.set(from, { buffer: buf, mime: imageMsg.mimetype || 'image/jpeg', at: Date.now() });
+      } catch {}
+      return;
+    }
+    if (!text.startsWith(config.prefix)) return;
+
+    const [cmdRaw, ...args] = text.slice(config.prefix.length).trim().split(/\s+/);
+    const cmd = (cmdRaw || '').toLowerCase();
+    const reply = (t) => sock.sendMessage(from, { text: t }, { quoted: msg });
+
+    try {
+      // ---- Group auth: .auth dulu, baru command lain jalan ----
+      if (cmd === 'auth') {
+        if (!config.ownerNumber) { await reply('OWNER_NUMBER belum isi dalam .env. Isi dulu, baru boleh .auth'); return; }
+        if (!isOwner) { await reply('Owner saja boleh .auth'); return; }
+        let name = '';
+        try { const meta = await sock.groupMetadata(from); name = meta.subject || ''; } catch {}
+        const g = groups.authorize(from, name, sender);
+        await reply(`grup authorized\nnama: ${g.name || '(tak dapat baca nama)'}\nbot dah boleh guna dalam grup ni.`);
+        return;
+      }
+      if (cmd === 'unauth') {
+        if (!isOwner) { await reply('Owner saja.'); return; }
+        groups.unauthorize(from);
+        await reply('grup ni dah di-unauthorize. Bot takkan layan lagi sampai .auth semula.');
+        return;
+      }
+      if (cmd === 'groups') {
+        if (!isOwner) { await reply('Owner saja.'); return; }
+        const list = groups.load().filter((g) => g.authorized);
+        await reply(list.length ? `grup authorized:\n${list.map((g) => `- ${g.name || g.jid}`).join('\n')}` : 'Belum ada grup authorized. Pergi grup tu dan .auth');
+        return;
+      }
+      // Grup belum authorize: tolak semua command lain
+      if (!groups.isAuthorized(from)) {
+        await reply('Grup ni belum authorized. Owner kena taip .auth dulu dalam grup ni.');
+        return;
+      }
+      // Auto-detect nama: update bila .ping (elak call metadata setiap mesej)
+      if (cmd === 'ping') {
+        try { const meta = await sock.groupMetadata(from); groups.touchName(from, meta.subject || ''); } catch {}
+        await reply('pong - bot hidup');
+        return;
+      }
+
+      if (cmd === 'katalog' || cmd === 'catalogue' || cmd === 'catalog') {
+        await reply(KATALOG_TEXT);
+        return;
+      }
+
+      if (cmd === 'help') {
+        await reply(HELP_TEXT);
+        return;
+      }
+
+      if (cmd === 'sites') {
+        const names = Object.keys(config.sites);
+        await reply(
+          names.length
+            ? `website dikonfigurasi:\n${names.map((n) => `- ${n}`).join('\n')}`
+            : 'Belum ada website dikonfigurasi. Tambah dalam config.js > sites.'
+        );
+        return;
+      }
+
+      if (cmd === 'scarp' || cmd === 'scrape') {
+        // Format: .scarp <url> <target> [dynamic]
+        // <target> = tujuan scrape: harga, tajuk, deskripsi, stok, semua,
+        //            atau CSS selector seperti .product-price
+        let targetUrl = args[0];
+        const dynamic = args.includes('dynamic');
+        // target = arg pertama yang bukan url dan bukan 'dynamic'
+        const target = args
+          .slice(1)
+          .find((a) => a.toLowerCase() !== 'dynamic');
+
+        // Helper: hantar gambar + caption detail terus dalam 1 mesej
+        // WA caption max ~1024 aksara — potong description kalau panjang.
+        const detailCaption = (data) => {
+          const lines = [];
+          if (data.title) lines.push(data.title);
+          if (data.price) lines.push(`harga: ${data.price}`);
+          if (data.description) lines.push('', data.description.length > 400 ? data.description.slice(0, 400) + '…' : data.description);
+          lines.push('', `link: ${data.url}`);
+          if (data.images?.length) lines.push(`gambar: 1/${data.images.length}`);
+          return lines.join('\n').slice(0, 1024);
+        };
+        const replyScrape = async (result, tgt) => {
+          const isImg = /^(gambar|image|foto|photo)$/i.test(tgt || '');
+          const isAll = !tgt || /^(semua|all)$/i.test(tgt);
+          const imgs = result.data?.images || (result.data?.image ? [result.data.image] : []);
+          // gambar / semua: hantar foto pertama + caption detail terus
+          if ((isImg || isAll) && imgs.length) {
+            try {
+              await sock.sendMessage(from, { image: { url: imgs[0] }, caption: detailCaption(result.data) }, { quoted: msg });
+              // Kalau ada gambar lain, bagi link dia dalam mesej kedua (ringkas)
+              if (imgs.length > 1) await reply(`gambar lain:\n${imgs.slice(1).map((u, i) => `${i + 2}. ${u}`).join('\n')}`);
+              return;
+            } catch {}
+          }
+          await reply(result.text);
+        };
+        // Benarkan guna nama site dari config.js, contoh: .scarp myshop harga
+        if (targetUrl && config.sites[targetUrl]) {
+          const site = config.sites[targetUrl];
+          await reply(`scraping ${targetUrl}${target ? ` - target: ${target}` : ''}...`);
+          const result = await scrapeTarget(site.url, target, site.selectors || {}, { dynamic });
+          await replyScrape(result, target);
+          return;
+        }
+
+        if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+          await reply(
+            `Guna: ${config.prefix}scarp <url> <target>\nContoh:\n${config.prefix}scarp https://example.com/produk/123\n${config.prefix}scarp https://example.com/produk/123 harga\n${config.prefix}scarp https://example.com/produk/123 .product-price`
+          );
+          return;
+        }
+
+        await reply(
+          `scraping ${targetUrl}${target ? ` - target: ${target}` : ''}...`
+        );
+        const result = await scrapeTarget(targetUrl, target, {}, { dynamic });
+        await replyScrape(result, target);
+        return;
+      }
+
+      if (cmd === 'cari') {
+        const q = args.join(' ').trim();
+        if (!q) {
+          await reply(`Guna: ${config.prefix}cari <soalan>`);
+          return;
+        }
+        const out = await searchGoogle(q);
+        await reply(out.error || formatResults(out));
+        return;
+      }
+
+      if (cmd === 'berita') {
+        const q = args.join(' ').trim() || 'FOMC';
+        const out = await searchNews(q);
+        await reply(out.error || formatResults(out));
+        return;
+      }
+
+      if (cmd === 'ai') {
+        const question = args.join(' ').trim();
+        if (!question) {
+          await reply(
+            `Guna: ${config.prefix}ai <soalan>\nContoh:\n${config.prefix}ai apa itu scraping?\n${config.prefix}ai berapa harga di https://example.com/produk/123 ?\nFoto: hantar foto dengan caption ${config.prefix}ai baca foto ni`
+          );
+          return;
+        }
+        // ---- Vision: foto dalam mesej yang sama, atau foto tadi ----
+        const cached = lastImage.get(from);
+        const wantsPhoto = /foto|gambar|baca ni|baca foto|foto ni|foto tadi|gambar ni/i.test(question);
+        if (imageMsg || (cached && wantsPhoto && Date.now() - cached.at < 10 * 60 * 1000)) {
+          try {
+            let buf = cached?.buffer; let mime = cached?.mime || 'image/jpeg';
+            if (imageMsg) {
+              buf = await downloadMediaMessage(msg, 'buffer', {}, { logger: pino({ level: 'silent' }) });
+              mime = imageMsg.mimetype || 'image/jpeg';
+              lastImage.set(from, { buffer: buf, mime, at: Date.now() });
+            }
+            if (!buf || buf.length > 5 * 1024 * 1024) { await reply('Foto terlalu besar / gagal download. Cuba foto bawah 5MB.'); return; }
+            await reply('baca foto sekejap...');
+            const v = await askVision(buf, mime, question);
+            await reply(v.text);
+            return;
+          } catch (e) { await reply(`baca foto gagal: ${e.message}`); return; }
+        }
+        // ---- Muse bridge: .ai dijawab celyn cinta (Muse) via queue ----
+        if (MUSE_BRIDGE) {
+          await reply('tanya celyn dulu, sekejap...');
+          const qid = museBridge.enqueue(question, from, sender);
+          const ans = await museBridge.waitForAnswer(qid, 120000);
+          if (ans) { await reply(ans); return; }
+          await reply('celyn lambat sikit, cuba fallback AI...');
+        }
+        // Full control hanya untuk owner (lihat config/ai-default.js).
+        // isOwner dah dikira kat atas guna sender (participant dalam grup).
+        await reply('fikir sekejap...');
+        const result = await runAgent(
+          question,
+          { scrapeTarget, saveData },
+          { isOwner, userId: from }
+        );
+        await reply(result.text);
+        return;
+      }
+
+      // ---- Digiflazz store ----
+      if (cmd === 'menu') { await reply(tpl.menu()); return; }
+      if (cmd === 'order') { await reply(tpl.orderFormat()); return; }
+
+      if (cmd === 'games') {
+        if (!digiflazz.configured()) { await reply('Digiflazz belum setup. Isi DIGIFLAZZ_USERNAME + DIGIFLAZZ_API_KEY dalam .env'); return; }
+        const list = await digiflazz.getPriceList('prepaid');
+        const brands = [...new Set(list.filter((p) => String(p.category || '').toLowerCase().includes('game')).map((p) => p.brand))].filter(Boolean).sort();
+        await reply(brands.length ? `game topup:\n${brands.map((b) => `- ${b}`).join('\n')}\n\ncontoh: ${config.prefix}harga ml 86` : 'Tiada game dalam price list Digiflazz.');
+        return;
+      }
+
+      if (cmd === 'harga') {
+        const game = args[0]; const pack = args[1];
+        if (!game) { await reply(`Guna: ${config.prefix}harga <game> [pack]\nContoh: ${config.prefix}harga ml 86`); return; }
+        const list = await digiflazz.getPriceList('prepaid');
+        const items = digiflazz.matchProduct(list, digiflazz.resolveBrand(game), pack).slice(0, 15);
+        if (!items.length) { await reply('Pack tak jumpa. Cuba .games dulu, lepas tu .harga <game>'); return; }
+        await reply(`${digiflazz.resolveBrand(game)}:\n` + items.map((p) => `- ${p.product_name} - ${digiflazz.fmtRm(digiflazz.toRm(p.price))} (Rp${p.price})`).join('\n') + `\n\norder: ${config.prefix}topup ${game} <pack> <id> [zone]`);
+        return;
+      }
+
+      if (cmd === 'topup') {
+        const game = args[0]; const pack = args[1]; const id = args[2]; const zone = args[3];
+        if (!game || !pack || !id) { await reply(`Guna: ${config.prefix}topup <game> <pack> <id> [zone]\nContoh ML: ${config.prefix}topup ml 86 12345678 1234\nContoh FF: ${config.prefix}topup ff 140 123456789`); return; }
+        const list = await digiflazz.getPriceList('prepaid');
+        const items = digiflazz.matchProduct(list, digiflazz.resolveBrand(game), pack);
+        if (!items.length) { await reply('Pack tak jumpa. Check dulu dengan .harga <game>'); return; }
+        const p = items[0];
+        const customerNo = zone ? `${id}(${zone})` : id;
+        const refId = digiflazz.newRefId();
+        const priceRm = digiflazz.toRm(p.price);
+        digiflazz.saveOrder({ ref_id: refId, game: digiflazz.resolveBrand(game), product_name: p.product_name, buyer_sku_code: p.buyer_sku_code, customer_no: customerNo, price_idr: p.price, price_rm: priceRm, buyer: sender, status: 'PENDING_PAYMENT', createdAt: new Date().toISOString() });
+        await reply(`order created\nref: ${refId}\nproduk: ${p.product_name}\nid: ${customerNo}\nharga: ${digiflazz.fmtRm(priceRm)}\n\nbayar ke: ${digiflazz.paymentInfo || 'DM owner untuk no DuitNow'}\nletak Reference: ${refId}\nlepas bayar, hantar foto resit dengan caption .bayar ${refId} — bot auto-check + topup\natau owner .confirm ${refId} manual`);
+        return;
+      }
+
+      if (cmd === 'bayar') {
+        const refId = args[0];
+        const order = refId && digiflazz.findOrder(refId);
+        if (!order) { await reply(`Order tak jumpa. Guna: hantar foto resit dengan caption ${config.prefix}bayar <ref>\nContoh: ${config.prefix}bayar DG-20261207-AB12`); return; }
+        if (order.status === 'SUKSES') { await reply(`Order ${refId} dah sukses, jangan bayar 2x.`); return; }
+        const cached = lastImage.get(from);
+        if (!imageMsg && !cached) { await reply(`Kena attach foto resit. Hantar foto resit dengan caption ${config.prefix}bayar ${refId}`); return; }
+        try {
+          let buf = cached?.buffer; let mime = cached?.mime || 'image/jpeg';
+          if (imageMsg) { buf = await downloadMediaMessage(msg, 'buffer', {}, { logger: pino({ level: 'silent' }) }); mime = imageMsg.mimetype || 'image/jpeg'; }
+          await reply('baca resit sekejap...');
+          const receipt = await payment.readReceipt(buf, mime);
+          const check = payment.matchReceipt(order, receipt);
+          if (!check.ok) {
+            await reply(`resit tak match, owner kena check manual\nref: ${refId}\nsebab: ${check.reasons.join('; ')}\nresit baca: RM${receipt.amount ?? '?'} ${receipt.date ?? ''} ${receipt.reference ?? ''}`);
+            return;
+          }
+          digiflazz.updateOrder(refId, { status: 'PAID', receipt });
+          await reply(`bayaran sah — RM${receipt.amount} match\nref: ${refId}\nhantar ke Digiflazz...`);
+          const res = await digiflazz.topup(order.buyer_sku_code, order.customer_no, order.ref_id);
+          const d = res?.data || {};
+          digiflazz.updateOrder(refId, { status: d.status || 'PENDING', tr_id: d.tr_id });
+          await reply(`status: ${d.status || 'PENDING'}\nref: ${refId}\nproduk: ${order.product_name}\nid: ${order.customer_no}\ncheck: ${config.prefix}status ${refId}`);
+        } catch (e) { await reply(`baca resit gagal: ${e.message}\nOwner boleh .confirm ${refId} manual.`); }
+        return;
+      }
+
+      if (cmd === 'confirm') {
+        if (!isOwner) { await reply('Owner saja boleh confirm.'); return; }
+        const refId = args[0];
+        const order = refId && digiflazz.findOrder(refId);
+        if (!order) { await reply(`Order tak jumpa. Guna: ${config.prefix}confirm <ref>`); return; }
+        if (order.status === 'SUKSES') { await reply(`Order ${refId} dah sukses.`); return; }
+        await reply(`hantar ke Digiflazz... ref ${refId}`);
+        const res = await digiflazz.topup(order.buyer_sku_code, order.customer_no, order.ref_id);
+        const d = res?.data || {};
+        digiflazz.updateOrder(refId, { status: d.status || 'PENDING', tr_id: d.tr_id, message: d.message });
+        await reply(`status: ${d.status || 'PENDING'}\nref: ${refId}\nproduk: ${order.product_name}\nid: ${order.customer_no}\n${d.message ? 'nota: ' + d.message : ''}\ncheck: ${config.prefix}status ${refId}`);
+        return;
+      }
+
+      if (cmd === 'status') {
+        const refId = args[0];
+        const order = refId && digiflazz.findOrder(refId);
+        if (!order) { await reply(`Order tak jumpa. Guna: ${config.prefix}status <ref>`); return; }
+        if (order.status === 'PENDING_PAYMENT') { await reply(`ref: ${refId}\nstatus: BELUM BAYAR\nproduk: ${order.product_name}\nharga: ${digiflazz.fmtRm(order.price_rm)}`); return; }
+        const res = await digiflazz.checkStatus(order.buyer_sku_code, order.customer_no, order.ref_id);
+        const d = res?.data || {};
+        if (d.status) digiflazz.updateOrder(refId, { status: d.status });
+        await reply(`ref: ${refId}\nstatus: ${d.status || order.status}\nproduk: ${order.product_name}\nid: ${order.customer_no}`);
+        return;
+      }
+
+      if (cmd === 'saldo') {
+        if (!isOwner) { await reply('Owner saja.'); return; }
+        const res = await digiflazz.getBalance();
+        await reply(`baki Digiflazz: Rp${res?.data?.deposit ?? '?'}`);
+        return;
+      }
+
+      await reply(`Arahan tak dikenali. Taip ${config.prefix}help`);
+    } catch (err) {
+      console.error(err);
+      await reply(`gagal: ${err.message}`);
+    }
+  });
+}
+
+start();
