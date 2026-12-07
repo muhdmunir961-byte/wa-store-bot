@@ -23,6 +23,7 @@ const groups = require('./groups');
 const { askVision } = require('./vision');
 const payment = require('./payment');
 const museBridge = require('./muse-bridge');
+const { playSong, previewSong } = require('./play');
 const MUSE_BRIDGE = process.env.MUSE_BRIDGE !== 'false'; // default ON: .ai dijawab Muse (merlyn) via queue bridge
 // Foto terakhir setiap grup — untuk .ai baca foto tadi (foto dihantar dulu, .ai kemudian)
 const lastImage = new Map(); // jid -> { buffer, mime, at }
@@ -150,6 +151,10 @@ ${config.prefix}scarp <url> <target> - scrape target saja
 ${config.prefix}scarp <url> <target> dynamic - guna browser (untuk web JS berat)
 ${config.prefix}cari <soalan> - carian Google (SerpApi)
 ${config.prefix}berita <topik> - Google News (SerpApi)
+${config.prefix}play <lagu> - main lagu penuh terus dalam WA (audio, max 50MB)
+  contoh: ${config.prefix}play oliviarodrigo the cure
+  alias: ${config.prefix}yt <lagu> - sama macam .play
+  nota: download YouTube boleh langgar ToS — guna atas risiko sendiri
 ${config.prefix}ai <soalan> - AI full control: boleh jawab, boleh scrape sendiri bila perlu
   contoh: ${config.prefix}ai berapa harga di https://example.com/produk/123 ?
   foto: hantar foto dengan caption ${config.prefix}ai baca foto ni - AI akan baca foto tu
@@ -362,6 +367,38 @@ async function start() {
       if (cmd === 'ping') {
         try { const meta = await sock.groupMetadata(from); groups.touchName(from, meta.subject || ''); } catch {}
         await reply('pong - bot hidup');
+        return;
+      }
+
+      // ---- .play / .yt : lagu penuh main terus dalam WA (audio Opus) ----
+      // RISIKO ToS: download audio YouTube boleh langgar ToS YouTube.
+      // Munn terima risiko ni (2026-12-07). Bot ingatkan user setiap kali.
+      // Kalau download gagal, fallback ke preview rasmi 30 saat (iTunes).
+      if (cmd === 'play' || cmd === 'yt') {
+        const q = args.join(' ').trim();
+        if (!q) { await reply(`Guna: ${config.prefix}play <nama lagu>\nContoh: ${config.prefix}play oliviarodrigo the cure`); return; }
+        await reply(`cari "${q}" dulu, sekejap...\nNota: download audio YouTube boleh langgar ToS YouTube — guna atas risiko sendiri.`);
+        let res = null;
+        try {
+          res = await playSong(q);
+          await sock.sendMessage(from, { audio: fs.readFileSync(res.file), mimetype: 'audio/ogg; codecs=opus', ptt: false }, { quoted: msg });
+          await reply(`${res.title}${res.uploader ? ` - ${res.uploader}` : ''}\n${res.url}`);
+        } catch (e) {
+          if (e.tooBig) { await reply(`Lagu ni terlalu besar (${e.sizeMB}MB > 50MB), tak boleh hantar sebagai audio.\nLink: ${e.url || ''}`); return; }
+          if (e.tooLong) { await reply(`Lagu ni terlalu panjang (~${e.minutes} minit, had 10 minit).\n${e.title}\nLink: ${e.url}`); return; }
+          // Download/carian YouTube gagal — fallback preview 30 saat (legal).
+          try {
+            const pv = await previewSong(q);
+            await sock.sendMessage(from, { audio: { url: pv.previewUrl }, mimetype: 'audio/mp4', ptt: false }, { quoted: msg });
+            const cap = [`${pv.title}${pv.artist ? ` - ${pv.artist}` : ''}`, 'download penuh gagal, ni preview 30 saat — main terus dalam WA'];
+            if (pv.trackViewUrl) cap.push(`Lagu penuh: ${pv.trackViewUrl}`);
+            await reply(cap.join('\n'));
+          } catch (e2) {
+            await reply(`play gagal: ${e.message}\nCuba .ai preview ${q} untuk link YouTube.`);
+          }
+        } finally {
+          if (res) res.cleanup();
+        }
         return;
       }
 
