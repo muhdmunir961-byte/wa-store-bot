@@ -3,6 +3,12 @@
 // 1 line: kirim(target, pesan)
 // Sock di-pass masa bot connect (initSend), BUKAN require index.js
 // (elak circular require). Jangan buka connection Baileys baru di sini.
+//
+// Pattern forward: kirim() + tanyaAI() + kirimViaApi().
+// - kirim() hantar terus guna socket (dalam proses bot).
+// - kirimViaApi() hantar melalui Free API kita (POST /send) — bot.js guna ni,
+//   jadi bot.js tak perlukan socket Baileys.
+// - tanyaAI() tanya AI: custom OpenAI-compatible dulu, lepas tu Muse bridge.
 let sock = null;
 
 function initSend(s) {
@@ -48,4 +54,51 @@ async function kirimMedia(target, opts = {}) {
   throw new Error(`type tak dikenali: ${type} (image|audio|video|file)`);
 }
 
-module.exports = { initSend, kirim, kirimMedia };
+// Tanya AI (pattern forward: tanyaMuse — tapi tiada api.muse.ai yang wujud,
+// jadi guna custom OpenAI-compatible dulu, lepas tu Muse bridge).
+// Return teks jawapan, atau throw error yang jujur.
+async function tanyaAI(soalan, nama) {
+  const q = String(soalan || '').trim();
+  if (!q) throw new Error('soalan kosong');
+  const system = 'Kamu merlyn, AI grup WhatsApp Meyrn. Jawab santai, Melayu campur Indonesia, pendek. Jawab ikut bahasa soalan (BM / Indonesia / English).';
+
+  // 1) Custom OpenAI-compatible model (owner set via .setai).
+  try {
+    const customAi = require('./custom-ai');
+    if (customAi.isConfigured()) return await customAi.askCustom(q, system);
+  } catch (e) {
+    if (e.message && e.message.includes('belum setup')) {
+      // jatuh ke bridge di bawah
+    } else {
+      throw new Error(`AI gagal: ${e.message}`);
+    }
+  }
+
+  // 2) Muse bridge — enqueue, watcher jawab (max 120 saat, sama macam .ai).
+  const bridge = require('./muse-bridge');
+  const id = await bridge.enqueue(q, 'webhook', nama || 'webhook');
+  const ans = await bridge.waitForAnswer(id, 120000);
+  if (!ans) throw new Error('Muse tak jawab dalam 120 saat — cuba lagi');
+  if (ans.type === 'text' && ans.text) return ans.text;
+  if (ans.caption) return ans.caption;
+  throw new Error('jawapan AI bukan teks — guna .ai dalam grup untuk media');
+}
+
+// Hantar melalui Free API kita (POST /send) — untuk bot.js webhook.
+// Guna config FREE_API_URL + FREE_API_KEY. Return JSON dari API.
+async function kirimViaApi(target, pesan) {
+  if (!pesan || !String(pesan).trim()) throw new Error('pesan kosong');
+  const cfg = require('./free-api-config');
+  if (!cfg.apiKey) throw new Error('FREE_API_KEY tak set — tak boleh hantar via API');
+  const res = await fetch(`${cfg.apiUrl}/send`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-api-key': cfg.apiKey },
+    body: JSON.stringify({ target, message: String(pesan) }),
+    signal: AbortSignal.timeout(30000),
+  });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(`Free API gagal (HTTP ${res.status}): ${d.error || 'unknown'}`);
+  return d;
+}
+
+module.exports = { initSend, kirim, kirimMedia, tanyaAI, kirimViaApi };

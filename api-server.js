@@ -49,11 +49,16 @@ function checkAuth(req, res) {
 
 // Template GRUP AI yang boleh dihantar via /template (BUKAN jualan —
 // grup ni AI-auto saja, jualan/topup adalah track berasingan).
-// Semua no-arg: welcome, menu, katalog, aiHelp, musicHelp, closing.
-const TEMPLATE_NAMES = ['welcome', 'menu', 'katalog', 'aiHelp', 'musicHelp', 'closing'];
+// Pattern T-object (templates.js): no-arg kecuali aiPrefix (args.text)
+// dan groupWelcome (args.name). T.error ialah string, bukan function.
+const TEMPLATE_NAMES = ['welcome', 'menu', 'katalog', 'aiHelp', 'musicHelp', 'closing', 'aiPrefix', 'groupWelcome', 'admin', 'error'];
 
 function renderTemplate(name, args) {
   if (!TEMPLATE_NAMES.includes(name)) throw new Error(`template tak wujud: ${name}`);
+  const a = args || {};
+  if (name === 'error') return T.error;
+  if (name === 'aiPrefix') return T.aiPrefix(a.text || a[0] || '');
+  if (name === 'groupWelcome') return T.groupWelcome(a.name || a[0] || '');
   return T[name]();
 }
 

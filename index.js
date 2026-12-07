@@ -291,6 +291,11 @@ async function start() {
           global.__freeApiStarted = true;
           require('./api-server').start();
         }
+        // Webhook gaya forward (bot.js, port 3003) — start sekali saja.
+        if (!global.__webhookStarted) {
+          global.__webhookStarted = true;
+          require('./bot').start();
+        }
       } catch (e) { console.error('free-api gagal start:', e.message); }
       // Reminder yang tersimpan: jadualkan semula lepas restart
       try { X.scheduleAllReminders(sock); } catch {}
