@@ -377,7 +377,7 @@ async function start() {
         // ---- Muse bridge: .ai dijawab merlyn (Muse) via queue ----
         if (MUSE_BRIDGE) {
           await reply('tanya merlyn dulu, sekejap...');
-          const qid = museBridge.enqueue(question, from, sender);
+          const qid = await museBridge.enqueue(question, from, sender);
           const ans = await museBridge.waitForAnswer(qid, 120000);
           if (ans) { await reply(ans); return; }
           await reply('merlyn lambat sikit, cuba fallback AI...');
