@@ -560,6 +560,40 @@ async function start() {
             return;
           } catch (e) { await reply(`baca foto gagal: ${e.message}`); return; }
         }
+        // ---- .ai nak lagu: AI hantar PANEL ada lagu + video terus, tanpa .panel/.play ----
+        // Flow Munn (2026-12-07): ".ai nak lagu oliviarodrigo" -> bot hantar
+        // panel (gambar + tajuk) + audio mp3 + video mp4, semua main dalam WA.
+        const songQ = question.replace(/^(nak|tolong|minta|bagi|mainkan|putarkan|carikan)\s+/i, '').replace(/^(lagu|song|musik|music)\s+/i, '').trim();
+        if (/lagu|song|musik|music|nyanyi|preview|play|yt\b|oliviarodrigo|olivia/i.test(question) && songQ) {
+          const hub = 'https://muhdmunir961-byte.github.io/merlyn-playground/';
+          const og = path.join(__dirname, '..', 'merlyn-playground-hub', 'og.png');
+          const cap = `🎵 ${songQ}\nPanel lagu — tap play bawah ni, main terus dalam WhatsApp.\n\n▶ Main Canvas:\n${hub}`;
+          try {
+            if (fs.existsSync(og)) await sock.sendMessage(from, { image: fs.readFileSync(og), caption: cap }, { quoted: msg });
+            else await reply(cap);
+          } catch {}
+          let res = null;
+          try {
+            res = await playSong(songQ);
+            await sock.sendMessage(from, { audio: fs.readFileSync(res.file), mimetype: 'audio/mpeg', ptt: false }, { quoted: msg });
+            await new Promise((r) => setTimeout(r, 5000));
+            await reply(`${res.title}${res.uploader ? ` - ${res.uploader}` : ''}\n${res.url}`);
+          } catch (e) {
+            try {
+              const pv = await previewSong(songQ);
+              await sock.sendMessage(from, { audio: { url: pv.previewUrl }, mimetype: 'audio/mp4', ptt: false }, { quoted: msg });
+              await reply(`${pv.title}${pv.artist ? ` - ${pv.artist}` : ''}\npreview 30 saat — main terus dalam WA\nLagu penuh: ${pv.trackViewUrl || ''}`);
+            } catch { await reply(`tak jumpa lagu "${songQ}" — cuba .play ${songQ}`); }
+          } finally { if (res) res.cleanup(); }
+          // Video mp4 preview kalau ada fail khas (contoh: olivia-preview.mp4)
+          try {
+            const vid = path.join(__dirname, 'data', 'out', 'olivia-preview.mp4');
+            if (/olivia/i.test(songQ) && fs.existsSync(vid)) {
+              await sock.sendMessage(from, { video: fs.readFileSync(vid), caption: 'Olivia Rodrigo - the cure (video preview)', mimetype: 'video/mp4' }, { quoted: msg });
+            }
+          } catch {}
+          return;
+        }
         // ---- Muse bridge: .ai dijawab merlyn (Muse) via queue ----
         if (MUSE_BRIDGE) {
           await reply('tanya merlyn dulu, sekejap...');
