@@ -69,6 +69,27 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
       return true;
     }
     if (ans.type === 'link') {
+      // Preview MUNCUL DISINI: hantar sebagai gambar thumbnail + caption,
+      // bukan link text saja — WA tak selalu generate preview card sendiri.
+      // YouTube: thumbnail https://i.ytimg.com/vi/<id>/hqdefault.jpg
+      // Lain: cuba OG image via link-preview-js, fallback ke text link.
+      const caption = [text, ans.url].filter(Boolean).join('\n').slice(0, 1024);
+      try {
+        let thumb = null;
+        const yt = String(ans.url || '').match(/(?:youtube\.com\/watch\?[^ ]*v=|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+        if (yt) thumb = `https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg`;
+        if (!thumb) {
+          try {
+            const { getLinkPreview } = await import('link-preview-js');
+            const info = await getLinkPreview(ans.url, { timeout: 8000 });
+            if (info?.images?.length) thumb = info.images[0];
+          } catch {}
+        }
+        if (thumb) {
+          await sock.sendMessage(from, { image: { url: thumb }, caption }, { quoted: msg });
+          return true;
+        }
+      } catch {}
       const parts = [];
       if (text) parts.push(text);
       if (ans.url) parts.push(ans.url);
