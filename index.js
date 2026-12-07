@@ -31,6 +31,7 @@ const X1 = require('./extras');
 const X2 = require('./extras2');
 const customAi = require('./custom-ai');
 const LM = require('./lang-memory'); // bahasa + both memory + reply-to-AI tracking
+const SESS = require('./sessions'); // sesi per person — taip nombor/nama saja pun sambung sesi
 const MUSE_BRIDGE = process.env.MUSE_BRIDGE !== 'false'; // default ON: .ai dijawab Muse (merlyn) via queue bridge
 // Foto terakhir setiap grup — untuk .ai baca foto tadi (foto dihantar dulu, .ai kemudian)
 const lastImage = new Map(); // jid -> { buffer, mime, at }
@@ -412,6 +413,39 @@ async function start() {
         const handled = await X.continueFeature(sock, from, msg, featureCtx, text, { reply: replyFn, sender, senderName: sender, isOwner, imageBuffer: null, imageMime: null, groupName: '' });
         if (handled) return;
       } catch (e) { await replyFn(`gagal: ${e.message}`); return; }
+    }
+    // Taip nombor/nama SAJA pun sambung sesi (tak perlu reply-quote mesej bot):
+    // user taip "19" lepas .beasiswa -> detail #19. Guna sesi aktif user dalam
+    // grup ni (2 jam). Guard: hanya bila teks tu betul-betul input sesi
+    // (nombor dalam range / nama beasiswa / next) — chat biasa tak diganggu.
+    if (!text.startsWith(config.prefix) && text.trim() && groups.isAuthorized(from)) {
+      try {
+        const mine = SESS.userSessions(from, sender).filter((s) => s.kind === 'beasiswa' || s.kind === 'loker');
+        const s = mine[mine.length - 1];
+        if (s) {
+          const t = text.trim();
+          let isInput = false;
+          if (s.kind === 'beasiswa') {
+            const n = parseInt(t, 10);
+            const listIds = (s.data && s.data.list) || [];
+            if (!isNaN(n) && n >= 1 && n <= listIds.length) isInput = true;
+            else if (X.findBeasiswa(X.loadBeasiswa().items || [], t)) isInput = true;
+          } else if (s.kind === 'loker') {
+            const n = parseInt(t, 10);
+            const res = (s.data && s.data.results) || [];
+            if (!isNaN(n) && n >= 1 && n <= res.length) isInput = true;
+            else if (/^(next|lanjut|lagi|more)$/i.test(t)) isInput = true;
+          }
+          if (isInput) {
+            const replyFn = (t2) => sock.sendMessage(from, { text: t2 }, { quoted: msg });
+            const feat = s.kind === 'beasiswa'
+              ? { kind: 'beasiswa', data: { list: (s.data && s.data.list) || [], session: s.code } }
+              : { kind: 'loker', data: { code: s.code } };
+            const handled = await X.continueFeature(sock, from, msg, feat, text, { reply: replyFn, sender, senderName: sender, isOwner, imageBuffer: null, imageMime: null, groupName: '' });
+            if (handled) return;
+          }
+        }
+      } catch {}
     }
     if (!text.startsWith(config.prefix)) return;
 
