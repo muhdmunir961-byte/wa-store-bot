@@ -387,6 +387,17 @@ async function start() {
           // kalau fail dipadam terlalu cepat.
           await new Promise((r) => setTimeout(r, 5000));
           await reply(`${res.title}${res.uploader ? ` - ${res.uploader}` : ''}\n${res.url}`);
+          // Sekalikan semua: video full + details sumber, sama macam .ai lagu.
+          let vid = null;
+          try {
+            vid = await playVideo(q);
+            const mins = vid.duration ? `${Math.floor(vid.duration / 60)}:${String(Math.floor(vid.duration % 60)).padStart(2, '0')}` : '-';
+            const details = [`📺 ${vid.title}`, `Channel: ${vid.uploader || '-'}`, `Durasi: ${mins} • Saiz: ${(vid.size / 1048576).toFixed(1)}MB`, `Sumber: YouTube`, `${vid.url}`].join('\n');
+            await sock.sendMessage(from, { video: fs.readFileSync(vid.file), caption: details, mimetype: 'video/mp4' }, { quoted: msg });
+            await new Promise((r) => setTimeout(r, 5000));
+          } catch (e2) {
+            await reply(`Video penuh tak dapat dihantar (${e2.message}).\nVideo penuh: ${res.url}`);
+          } finally { if (vid) vid.cleanup(); }
         } catch (e) {
           if (e.tooBig) { await reply(`Lagu ni terlalu besar (${e.sizeMB}MB > 50MB), tak boleh hantar sebagai audio.\nLink: ${e.url || ''}`); return; }
           if (e.tooLong) { await reply(`Lagu ni terlalu panjang (~${e.minutes} minit, had 10 minit).\n${e.title}\nLink: ${e.url}`); return; }
