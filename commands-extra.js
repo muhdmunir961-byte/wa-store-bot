@@ -265,6 +265,21 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     } catch (e) { await reply(`sticker gagal: ${e.message}`); }
     return true;
   }
+  if (cmd === 'hd') {
+    const buf = ctx.imageBuffer;
+    if (!buf) { await reply('Guna: hantar gambar dengan caption .hd, atau reply gambar dengan .hd\nContoh: .hd 2 (besarkan 2x) | .hd 4 (besarkan 4x)'); return true; }
+    let scale = parseInt(args[0], 10);
+    if (![2, 3, 4].includes(scale)) scale = 2;
+    try {
+      const sharp = require('sharp');
+      const meta = await sharp(buf).metadata();
+      const w = Math.min((meta.width || 0) * scale, 4096);
+      const h = Math.min((meta.height || 0) * scale, 4096);
+      const out = await sharp(buf).resize(w, h, { kernel: sharp.kernel.lanczos3 }).sharpen().jpeg({ quality: 92 }).toBuffer();
+      await sock.sendMessage(from, { image: out, caption: `HD siap! ${meta.width}x${meta.height} → ${w}x${h} (${scale}x upscale + sharpen)` }, { quoted: msg });
+    } catch (e) { await reply(`hd gagal: ${e.message}`); }
+    return true;
+  }
   if (cmd === 'translate') {
     let fromLang = null, text = rest;
     const first = (args[0] || '').toLowerCase();

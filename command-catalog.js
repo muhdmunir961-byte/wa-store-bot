@@ -92,6 +92,7 @@ const REAL = [
   ['random', 'Fun', '.random <min>-<max>', '.random 1-100', 'Nombor rawak dalam range.'],
   ['pilih', 'Fun', '.pilih <a> | <b> | <c>', '.pilih makan | tidur | main', 'Bot pilihkan satu dari pilihan kau.'],
   ['sticker', 'Fun', '.sticker', '.sticker', 'Hantar gambar dengan caption .sticker (atau reply gambar) — jadi sticker WA.'],
+  ['hd', 'Tools', '.hd [2|3|4]', '.hd', 'Besarkan gambar jadi HD (2x/3x/4x upscale + sharpen) — hantar gambar dengan caption .hd atau reply gambar.'],
   // ---- Student ----
   ['humanize', 'AI', '.humanize <teks>', '.humanize <teks>', 'Tulis semula teks gaya manusia natural (AI).'],
   ['ringkas', 'AI', '.ringkas <teks>', '.ringkas <teks>', 'Ringkas teks jadi bullet penting (AI).'],
