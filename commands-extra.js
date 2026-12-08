@@ -876,17 +876,24 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
       const ac = (j.ac || []).filter((a) => typeof a.lat === 'number' && typeof a.lon === 'number');
       if (!ac.length) { await reply(`Tiada kapal terbang dalam radius 100 batu nautika dari ${label} sekarang.`); return true; }
       const hav = (la1, lo1, la2, lo2) => { const R = 6371, p1 = la1 * Math.PI / 180, p2 = la2 * Math.PI / 180, dp = (la2 - la1) * Math.PI / 180, dl = (lo2 - lo1) * Math.PI / 180; const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(a)); };
+      // Nama pesawat dari kod ICAO + arah kompas Bahasa Melayu (8 mata angin).
+      // NOTA: dari-mana-ke-mana (KUL→SIN) TAK ada dalam data free — adsb.lol
+      // tak bagi route; OpenSky flights API block (522 via allorigins),
+      // FR24 kena Cloudflare, semua route API lain kena key.
+      const TYPE_NAMES = { B738: 'Boeing 737-800', B739: 'Boeing 737-900', B737: 'Boeing 737-700', B733: 'Boeing 737-300', B734: 'Boeing 737-400', B735: 'Boeing 737-500', B752: 'Boeing 757-200', B763: 'Boeing 767-300', B772: 'Boeing 777-200', B773: 'Boeing 777-300', B77W: 'Boeing 777-300ER', B77L: 'Boeing 777-200LR', B788: 'Boeing 787-8', B789: 'Boeing 787-9', B78X: 'Boeing 787-10', B38M: 'Boeing 737 MAX 8', B39M: 'Boeing 737 MAX 9', B744: 'Boeing 747-400', B748: 'Boeing 747-8', B712: 'Boeing 717-200', A319: 'Airbus A319', A320: 'Airbus A320', A321: 'Airbus A321', A20N: 'Airbus A320neo', A21N: 'Airbus A321neo', A332: 'Airbus A330-200', A333: 'Airbus A330-300', A339: 'Airbus A330-900neo', A343: 'Airbus A340-300', A359: 'Airbus A350-900', A35K: 'Airbus A350-1000', A388: 'Airbus A380-800', AT72: 'ATR 72', AT76: 'ATR 72-600', DH8D: 'Dash 8 Q400', E190: 'Embraer E190', E195: 'Embraer E195', E170: 'Embraer E170', E75L: 'Embraer E175', CRJ9: 'Bombardier CRJ-900', BCS1: 'Airbus A220-100', BCS3: 'Airbus A220-300', F100: 'Fokker 100', A306: 'Airbus A300-600', MD11: 'MD-11', C172: 'Cessna 172' };
+      const compass = (deg) => ['Utara', 'Timur Laut', 'Timur', 'Tenggara', 'Selatan', 'Barat Daya', 'Barat', 'Barat Laut'][Math.round(((deg % 360) + 360) % 360 / 45) % 8];
       ac.sort((a, b) => hav(lat, lon, a.lat, a.lon) - hav(lat, lon, b.lat, b.lon));
       const top = ac.slice(0, 8);
       const fmt = (a, i) => {
         const fl = (a.flight || '').trim() || a.hex || '?';
         const reg = a.r || '-';
-        const typ = a.t || '-';
+        const typ = (a.t || '').toUpperCase();
+        const name = TYPE_NAMES[typ] || typ || '-';
         const alt = a.alt_baro === 'ground' ? 'di darat' : (typeof a.alt_baro === 'number' ? `${Math.round(a.alt_baro).toLocaleString('en-US')}ft` : '-');
         const spd = typeof a.gs === 'number' ? `${Math.round(a.gs * 1.852)}km/j` : '-';
-        const trk = typeof a.track === 'number' ? `${Math.round(a.track)}°` : '-';
+        const trk = typeof a.track === 'number' ? `arah ${compass(a.track)} (${Math.round(a.track)}°)` : '-';
         const dist = `${Math.round(hav(lat, lon, a.lat, a.lon))}km`;
-        return `${i + 1}. ${fl} • ${reg} • ${typ} • ${alt} • ${spd} • arah ${trk} • ${dist}`;
+        return `${i + 1}. ${fl} • ${reg} • ${name} • ${alt} • ${spd} • ${trk} • ${dist}`;
       };
       const listTxt = `✈️ Kapal terbang atas ${label} (radius 100nm, ${ac.length} buah):\n${top.map(fmt).join('\n')}`;
       if (fotoMode) {
