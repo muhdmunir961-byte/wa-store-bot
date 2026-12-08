@@ -317,6 +317,53 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     await reply(`Hasil load test: ${url}\nRequest: ${total} (${ok} OK, ${fail} gagal)\nMasa: ${dt.toFixed(1)}s | ${rps} req/s\nLatency: min ${min}ms, avg ${avg}ms, p95 ${p95}ms, max ${max}ms\nGagal: ${failStr}\n${verdict}`);
     return true;
   }
+  if (cmd === 'ddos') {
+    // Stress test BERAT — owner saja. Ini load test dari satu server
+    // (bukan botnet / amplification), tapi cukup kuat untuk jatuhkan
+    // website kecil — sebab tu owner-only + cooldown 5 min + block IP
+    // dalaman. Test website sendiri / yang ada kebenaran bertulis saja.
+    if (!isOwner) { await reply('Command .ddos owner saja — power dia besar, engineer bagi URL kat owner untuk test.'); return true; }
+    let url = (args[0] || '').trim();
+    if (!url) { await reply('Guna: .ddos <url> [jumlah] [serentak]\nContoh: .ddos https://website-kau.com 1000 50\nMax: 2000 request, 50 serentak, cooldown 5 min. Owner saja. Test website sendiri / yang ada kebenaran saja.'); return true; }
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    let host = '';
+    try { host = new URL(url).hostname.toLowerCase(); } catch { await reply('URL tak sah. Contoh: .ddos https://example.com 500 20'); return true; }
+    // Block sasaran dalaman (SSRF): localhost + IP private + metadata cloud.
+    if (/^(localhost|.*\.local|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\[::1\])$/.test(host)) { await reply('IP/host dalaman tak boleh di-test (localhost / private IP / cloud metadata).'); return true; }
+    const cd = readJson('ddos-cooldown.json', {});
+    const last = cd[from] || 0;
+    if (Date.now() - last < 5 * 60 * 1000) { await reply(`Cooldown .ddos: cuba lagi dalam ${Math.ceil((5 * 60 * 1000 - (Date.now() - last)) / 60000)} minit.`); return true; }
+    let total = parseInt(args[1], 10); if (!total || total < 1) total = 1000; total = Math.min(total, 2000);
+    let conc = parseInt(args[2], 10); if (!conc || conc < 1) conc = 50; conc = Math.min(conc, 50);
+    cd[from] = Date.now(); writeJson('ddos-cooldown.json', cd);
+    await reply(`Stress test mula: ${url}\n${total} request, ${conc} serentak — owner run, tunggu...`);
+    const t0 = Date.now();
+    const lats = []; let ok = 0, fail = 0; const fails = {};
+    let idx = 0;
+    async function worker() {
+      while (idx < total) {
+        idx++;
+        const s = Date.now();
+        try {
+          const r = await fetch(url, { signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'MerlynBot-stresstest/1.0' } });
+          lats.push(Date.now() - s);
+          if (r.status >= 200 && r.status < 300) ok++;
+          else { fail++; fails[r.status] = (fails[r.status] || 0) + 1; }
+        } catch (e) { fail++; const k = e.name === 'TimeoutError' ? 'timeout' : 'error'; fails[k] = (fails[k] || 0) + 1; }
+      }
+    }
+    await Promise.all(Array.from({ length: conc }, () => worker()));
+    const dt = (Date.now() - t0) / 1000;
+    lats.sort((a, b) => a - b);
+    const avg = lats.length ? Math.round(lats.reduce((a, b) => a + b, 0) / lats.length) : 0;
+    const min = lats[0] || 0, max = lats[lats.length - 1] || 0;
+    const p95 = lats.length ? lats[Math.min(lats.length - 1, Math.floor(lats.length * 0.95))] : 0;
+    const rps = (total / Math.max(dt, 0.01)).toFixed(1);
+    const failStr = Object.entries(fails).map(([k, v]) => `${k} x${v}`).join(', ') || '-';
+    const verdict = fail === 0 ? 'Server tahan — semua request lepas.' : (fail / total > 0.5 ? 'Lebih separuh gagal — server jatuh / block. Naik taraf infra sebelum production.' : 'Ada yang gagal — semak status kat atas.');
+    await reply(`Hasil stress test: ${url}\nRequest: ${total} (${ok} OK, ${fail} gagal)\nMasa: ${dt.toFixed(1)}s | ${rps} req/s\nLatency: min ${min}ms, avg ${avg}ms, p95 ${p95}ms, max ${max}ms\nGagal: ${failStr}\n${verdict}`);
+    return true;
+  }
   if (cmd === 'translate') {
     let fromLang = null, text = rest;
     const first = (args[0] || '').toLowerCase();
