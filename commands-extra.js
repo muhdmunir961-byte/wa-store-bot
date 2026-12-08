@@ -83,6 +83,47 @@ function scheduleAllMonitors(sock) {
 // ---------- .tempmail / .inbox: satu alamat sementara per orang per grup ----------
 function getTempMail() { return readJson('tempmail.json', {}); }
 function saveTempMail(m) { writeJson('tempmail.json', m); }
+function randName(n) { const c = 'abcdefghijklmnopqrstuvwxyz'; let s = ''; for (let i = 0; i < n; i++) s += c[Math.floor(Math.random() * c.length)]; return s; }
+async function maildropInbox(mailbox) {
+  const r = await fetch('https://api.maildrop.cc/graphql', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: `{ inbox(mailbox: "${String(mailbox).replace(/"/g, '')}") { id headerfrom mailfrom subject date data html } }` }), signal: AbortSignal.timeout(12000) });
+  const j = await r.json();
+  if (j.errors) throw new Error('maildrop gagal');
+  return (j.data && j.data.inbox) || [];
+}
+async function mailtmDomains() {
+  const cache = readJson('tempmail-domains.json', {});
+  if (cache.domains && cache.domains.length && (Date.now() - (cache.fetchedAt || 0) < 24 * 60 * 60 * 1000)) return cache.domains;
+  const r = await fetch('https://api.mail.tm/domains?page=1', { signal: AbortSignal.timeout(12000) });
+  if (!r.ok) throw new Error('mail.tm 403/block');
+  const j = await r.json();
+  const domains = (j['hydra:member'] || []).filter((d) => d.isActive).map((d) => d.domain);
+  writeJson('tempmail-domains.json', { domains, fetchedAt: Date.now() });
+  return domains;
+}
+async function mailtmCreate(email, password) {
+  const r = await fetch('https://api.mail.tm/accounts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address: email, password }), signal: AbortSignal.timeout(12000) });
+  if (r.status !== 201) return null;
+  const token = await mailtmToken(email, password);
+  return token ? { token } : null;
+}
+async function mailtmToken(email, password) {
+  const r = await fetch('https://api.mail.tm/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address: email, password }), signal: AbortSignal.timeout(12000) });
+  if (!r.ok) return null;
+  const j = await r.json();
+  return j.token || null;
+}
+async function mailtmMessages(token) {
+  const r = await fetch('https://api.mail.tm/messages?page=1', { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(12000) });
+  if (r.status === 401) return null;
+  if (!r.ok) throw new Error('mail.tm gagal');
+  const j = await r.json();
+  return j['hydra:member'] || [];
+}
+async function mailtmMessage(token, id) {
+  const r = await fetch(`https://api.mail.tm/messages/${encodeURIComponent(id)}`, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(12000) });
+  if (!r.ok) return null;
+  return r.json();
+}
 
 // ---------- .meme: cache template memegen.link 1 jam ----------
 let memeTemplates = null; let memeTemplatesAt = 0;
@@ -661,16 +702,63 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     } catch (e) { await reply(`Filter gagal: ${e.message}`); }
     return true;
   }
-  // ---------- .tempmail / .inbox: email sementara via Guerrilla Mail (free, no key) ----------
-  // API: ajax.php?f=get_email_address / set_email_user / get_email_list (sid_token saja, tanpa cookie).
-  // Email tahan 1 jam (peraturan Guerrilla). Satu alamat per orang per grup.
+  // ---------- .tempmail / .inbox: email sementara, 3 provider (free, no key) ----------
+  // Provider yang HIDUP dari server ni (disemak 2026-12-08):
+  //  - guerrilla: ajax.php API, domain guerrillamailblock.com, mail tahan 1 jam.
+  //  - maildrop: GraphQL api.maildrop.cc, domain maildrop.cc, mail tahan 24 jam (tanpa limit 1 jam).
+  //    INBOX MAILDROP NI PUBLIC — sesiapa tau nama mailbox boleh baca. Jangan guna untuk benda sensitif.
+  //  - mailtm: REST api.mail.tm (akaun kekal + token, domain ikut senarai live) — TAPI 403 Cloudflare
+  //    dari server ni buat masa ni; cuba dulu, gagal -> beritahu + fallback. Mungkin hidup dari VPS.
+  // Mati/disekat dari sini: 1secmail (conn block), temp-mail.org API (conn block), tempmail.lol
+  // (kena akaun sejak 26 Nov), yopmail/getnada/generator.email/tempail (404/block/key).
+  // mail.tm hari ni cuma ada 1 domain aktif (euploading.com, disemak 2026-12-08) — bukan 30.
   if (cmd === 'tempmail') {
     const key = `${from}::${sender}`;
     const all = getTempMail();
     const arg = (args[0] || '').toLowerCase();
-    const fresh = all[key] && (Date.now() - all[key].createdAt < 50 * 60 * 1000);
+    const sub = (args[1] || '').toLowerCase();
+    if (arg === 'domain') {
+      const tmd = await mailtmDomains().catch(() => []);
+      const lines = ['Domain email sementara yang boleh guna sekarang:'];
+      lines.push('1. guerrillamailblock.com (Guerrilla, mail tahan 1 jam)');
+      lines.push('2. maildrop.cc (Maildrop, mail tahan 24 jam)');
+      tmd.forEach((d, i) => lines.push(`${3 + i}. ${d} (mail.tm, akaun kekal)`));
+      lines.push('\nBuat: .tempmail | .tempmail drop | .tempmail tm');
+      await reply(lines.join('\n'));
+      return true;
+    }
+    if (arg === 'drop') {
+      const box = (/^[a-z0-9._-]{3,30}$/.test(sub)) ? sub : randName(10);
+      all[key] = { provider: 'maildrop', email: `${box}@maildrop.cc`, mailbox: box, createdAt: Date.now() };
+      saveTempMail(all);
+      await reply(`Email sementara kau (Maildrop, mail tahan 24 jam):\n${box}@maildrop.cc\n\n⚠️ Inbox ni public — sesiapa tau nama "${box}" boleh baca. Jangan guna untuk benda sensitif.\nCek inbox: .inbox`);
+      return true;
+    }
+    if (arg === 'tm') {
+      try {
+        const domains = await mailtmDomains();
+        if (!domains.length) throw new Error('mail.tm tak dapat capai');
+        const local = (/^[a-z0-9._-]{3,30}$/.test(sub)) ? sub : randName(10);
+        const email = `${local}@${domains[0]}`;
+        const pass = randName(16);
+        const created = await mailtmCreate(email, pass);
+        if (!created) throw new Error('mail.tm gagal buat akaun');
+        all[key] = { provider: 'mailtm', email, password: pass, token: created.token, createdAt: Date.now() };
+        saveTempMail(all);
+        await reply(`Email sementara kau (mail.tm, akaun kekal):\n${email}\n\nAkaun ni tak tamat 1 jam — boleh cek bila-bila dengan .inbox.\nCek inbox: .inbox`);
+      } catch (e) {
+        await reply('mail.tm tak dapat dicapai dari server ni buat masa ni (Cloudflare block).\nGuna Guerrilla (.tempmail) atau Maildrop 24 jam (.tempmail drop) dulu.');
+      }
+      return true;
+    }
+    // --- Guerrilla (default) ---
+    const fresh = all[key] && all[key].provider === 'guerrilla' && (Date.now() - all[key].createdAt < 50 * 60 * 1000);
     const name = (/^[a-z0-9._-]{3,30}$/.test(arg) && arg !== 'baru') ? arg : null;
-    if (!arg && fresh) { await reply(`Email sementara kau (masih aktif):\n${all[key].email}\n\nCek inbox: .inbox\nBuat baru: .tempmail baru | Nama sendiri: .tempmail <nama>`); return true; }
+    if (!arg && all[key] && all[key].provider !== 'guerrilla') {
+      await reply(`Email sementara kau (masih aktif):\n${all[key].email}\n\nCek inbox: .inbox\nBuat baru: .tempmail baru | Maildrop 24 jam: .tempmail drop | mail.tm: .tempmail tm`);
+      return true;
+    }
+    if (!arg && fresh) { await reply(`Email sementara kau (masih aktif):\n${all[key].email}\n\nCek inbox: .inbox\nBuat baru: .tempmail baru | Maildrop 24 jam: .tempmail drop | mail.tm: .tempmail tm`); return true; }
     try {
       let sid = fresh ? all[key].sid_token : null;
       let email = fresh ? all[key].email : null;
@@ -686,9 +774,9 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
         if (j2.email_addr) email = j2.email_addr;
         else if (j2.alias_error) { await reply(`Nama "${name}" tak boleh guna (${j2.alias_error || 'dah diambil / tak sah'}). Cuba nama lain.`); return true; }
       }
-      all[key] = { email, sid_token: sid, createdAt: Date.now() };
+      all[key] = { provider: 'guerrilla', email, sid_token: sid, createdAt: Date.now() };
       saveTempMail(all);
-      await reply(`Email sementara kau:\n${email}\n\nGuna untuk signup / terima kod. Email tahan 1 jam.\nCek inbox: .inbox`);
+      await reply(`Email sementara kau:\n${email}\n\nGuna untuk signup / terima kod. Email tahan 1 jam.\nNak tahan 24 jam: .tempmail drop\nCek inbox: .inbox`);
     } catch (e) { await reply('Tempmail gagal — Guerrilla Mail sibuk. Cuba lagi sikit.'); }
     return true;
   }
@@ -696,24 +784,65 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     const key = `${from}::${sender}`;
     const m = getTempMail()[key];
     if (!m) { await reply('Kau belum ada email sementara. Buat dulu: .tempmail'); return true; }
-    if (Date.now() - m.createdAt > 60 * 60 * 1000) { await reply(`Email ${m.email} dah tamat (1 jam). Buat baru: .tempmail baru`); return true; }
+    const n = parseInt(args[0], 10);
+    const codeOf = (body) => (String(body).match(/(?:code|kod|otp|verification)[^\d]{0,20}(\d{4,8})/i) || String(body).match(/\b(\d{6})\b/) || String(body).match(/\b(\d{4,8})\b/) || [])[1] || null;
+    const stripHtml = (h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
     try {
+      if (m.provider === 'maildrop') {
+        if (Date.now() - m.createdAt > 24 * 60 * 60 * 1000) { await reply(`Inbox ${m.email} dah tamat (24 jam). Buat baru: .tempmail drop`); return true; }
+        const mails = await maildropInbox(m.mailbox);
+        if (n) {
+          const mail = mails[n - 1];
+          if (!mail) { await reply(`Email nombor ${n} tak ada. Taip .inbox untuk senarai.`); return true; }
+          const body = String(mail.data || stripHtml(mail.html) || '').replace(/\r\n/g, '\n').slice(0, 2000);
+          const code = codeOf(body);
+          await reply(`Dari: ${mail.headerfrom || mail.mailfrom}\nSubjek: ${mail.subject}\n${mail.date}\n\n${body}${code ? `\n\n🔑 Kod: ${code}` : ''}`);
+          return true;
+        }
+        if (!mails.length) { await reply(`Inbox ${m.email} kosong lagi.\nDah guna email ni untuk signup? Tunggu sikit, lepas tu taip .inbox lagi.`); return true; }
+        const lines = mails.map((e, i) => `${i + 1}. ● ${e.headerfrom || e.mailfrom} — ${e.subject} (${e.date})`);
+        await reply(`Inbox: ${m.email}\n${lines.join('\n')}\n\nBaca: .inbox <nombor>`);
+        return true;
+      }
+      if (m.provider === 'mailtm') {
+        let list = await mailtmMessages(m.token).catch(() => null);
+        if (list === null) {
+          const tok = await mailtmToken(m.email, m.password).catch(() => null);
+          if (!tok) { await reply('mail.tm tak dapat dicapai dari server ni buat masa ni. Cuba .tempmail drop.'); return true; }
+          const all2 = getTempMail(); all2[key] = { ...m, token: tok }; saveTempMail(all2);
+          list = await mailtmMessages(tok).catch(() => []);
+        }
+        if (n) {
+          const item = (list || [])[n - 1];
+          if (!item) { await reply(`Email nombor ${n} tak ada. Taip .inbox untuk senarai.`); return true; }
+          const det = await mailtmMessage(m.token, item.id).catch(() => null);
+          const body = String((det && (det.text || stripHtml(det.html))) || item.intro || '').replace(/\r\n/g, '\n').slice(0, 2000);
+          const code = codeOf(body);
+          await reply(`Dari: ${item.from && item.from.address}\nSubjek: ${item.subject}\n${item.createdAt || ''}\n\n${body}${code ? `\n\n🔑 Kod: ${code}` : ''}`);
+          return true;
+        }
+        if (!list.length) { await reply(`Inbox ${m.email} kosong lagi.\nDah guna email ni untuk signup? Tunggu sikit, lepas tu taip .inbox lagi.`); return true; }
+        const lines = list.map((e, i) => `${i + 1}. ${e.seen ? ' ' : '●'} ${e.from && e.from.address} — ${e.subject}`);
+        await reply(`Inbox: ${m.email}\n${lines.join('\n')}\n\nBaca: .inbox <nombor>`);
+        return true;
+      }
+      // guerrilla
+      if (Date.now() - m.createdAt > 60 * 60 * 1000) { await reply(`Email ${m.email} dah tamat (1 jam). Buat baru: .tempmail baru`); return true; }
       const r = await fetch(`https://www.guerrillamail.com/ajax.php?f=get_email_list&offset=0&sid_token=${m.sid_token}`, { signal: AbortSignal.timeout(12000) });
       const j = await r.json();
       const mails = (j.list || []).filter((e) => !String(e.mail_subject || '').startsWith('Welcome to Guerrilla Mail'));
-      const n = parseInt(args[0], 10);
       if (n) {
         const mail = mails[n - 1];
         if (!mail) { await reply(`Email nombor ${n} tak ada. Taip .inbox untuk senarai.`); return true; }
         const body = String(mail.mail_body || mail.mail_excerpt || '').replace(/\r\n/g, '\n').slice(0, 2000);
-        const codeMatch = body.match(/(?:code|kod|otp|verification)[^\d]{0,20}(\d{4,8})/i) || body.match(/\b(\d{6})\b/) || body.match(/\b(\d{4,8})\b/);
-        await reply(`Dari: ${mail.mail_from}\nSubjek: ${mail.mail_subject}\n${mail.mail_date}\n\n${body}${codeMatch ? `\n\n🔑 Kod: ${codeMatch[1]}` : ''}`);
+        const code = codeOf(body);
+        await reply(`Dari: ${mail.mail_from}\nSubjek: ${mail.mail_subject}\n${mail.mail_date}\n\n${body}${code ? `\n\n🔑 Kod: ${code}` : ''}`);
         return true;
       }
       if (!mails.length) { await reply(`Inbox ${m.email} kosong lagi.\nDah guna email ni untuk signup? Tunggu sikit, lepas tu taip .inbox lagi.`); return true; }
       const lines = mails.map((e, i) => `${i + 1}. ${e.mail_read ? ' ' : '●'} ${e.mail_from} — ${e.mail_subject} (${e.mail_date})`);
       await reply(`Inbox: ${m.email}\n${lines.join('\n')}\n\nBaca: .inbox <nombor>`);
-    } catch (e) { await reply('Inbox gagal — Guerrilla Mail sibuk. Cuba lagi.'); }
+    } catch (e) { await reply('Inbox gagal — provider sibuk. Cuba lagi.'); }
     return true;
   }
   if (cmd === 'translate') {

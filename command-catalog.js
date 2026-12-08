@@ -104,7 +104,7 @@ const REAL = [
   ['repo', 'Tools', '.repo <owner/repo>', '.repo grafana/k6', 'Info repo GitHub: stars, forks, bahasa, lesen, update terakhir.'],
   ['repomix', 'Tools', '.repomix <owner/repo>', '.repomix grafana/k6', 'Pack repo GitHub jadi satu fail teks untuk bagi kat AI (max 100 fail / 200KB).'],
   ['filter', 'Tools', '.filter <nama>', '.filter gray', 'Filter gambar: gray, blur, negate, flip, flop, rotate, sharpen — hantar gambar dengan caption.'],
-  ['tempmail', 'Tools', '.tempmail [nama|baru]', '.tempmail', 'Buat email sementara (Guerrilla Mail, tahan 1 jam) — untuk signup / terima kod.'],
+  ['tempmail', 'Tools', '.tempmail [nama|baru|drop|tm|domain]', '.tempmail drop', 'Buat email sementara — Guerrilla 1 jam, Maildrop 24 jam, mail.tm akaun kekal. .tempmail domain = senarai domain.'],
   ['inbox', 'Tools', '.inbox [nombor]', '.inbox', 'Cek inbox email sementara kau — senarai + baca, auto-cari kod verifikasi.'],
   // ---- Student ----
   ['humanize', 'AI', '.humanize <teks>', '.humanize <teks>', 'Tulis semula teks gaya manusia natural (AI).'],
