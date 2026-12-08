@@ -40,8 +40,16 @@ function readJson(f, fallback) { try { return JSON.parse(fs.readFileSync(f, 'utf
 function writeJson(f, obj) { ensure(); fs.writeFileSync(f, JSON.stringify(obj, null, 2)); }
 
 // Normalisasi jawapan: string lama -> objek text; objek v2 -> sahkan type + field.
+// Kalau string tu rupa JSON jawapan v2 (contoh: '{"type":"image",...}'), parse
+// dulu — kalau tak, bot hantar JSON mentah sebagai teks ke grup (bug 2026-12-08).
 function normalizeAnswer(answer) {
-  if (typeof answer === 'string') return { type: 'text', text: answer };
+  if (typeof answer === 'string') {
+    const t = answer.trim();
+    if (t.startsWith('{') && t.endsWith('}')) {
+      try { const parsed = JSON.parse(t); if (parsed && typeof parsed === 'object') return normalizeAnswer(parsed); } catch {}
+    }
+    return { type: 'text', text: answer };
+  }
   if (!answer || typeof answer !== 'object') return null;
   const type = ANSWER_TYPES.includes(answer.type) ? answer.type : 'text';
   const out = { type };
