@@ -845,6 +845,37 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     } catch (e) { await reply('Inbox gagal — provider sibuk. Cuba lagi.'); }
     return true;
   }
+  // ---------- .nasa: NASA Astronomy Picture of the Day via scrape ----------
+  // api.nasa.gov BLOCK dari VM ni (upstream connect error, 3x). Website
+  // science.nasa.gov/apod/ hidup (200) — parse hero: h2.display-48 (tajuk),
+  // .media-detail-hero__description (Explanation), meta table Date, img[src*=cds/apod].
+  if (cmd === 'nasa') {
+    try {
+      const r = await fetch('https://science.nasa.gov/apod/', { headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36' }, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) throw new Error('NASA ' + r.status);
+      const html = await r.text();
+      const cheerio = require('cheerio');
+      const $ = cheerio.load(html);
+      const title = $('h2.display-48').first().text().trim();
+      let expl = $('.media-detail-hero__description').first().text().replace(/\s+/g, ' ').trim();
+      expl = expl.replace(/^Explanation:\s*/i, '');
+      const tomIdx = expl.indexOf('Tomorrow:');
+      if (tomIdx > 0) expl = expl.slice(0, tomIdx).trim();
+      let date = '';
+      $('table.media-detail-hero__meta-table tr').each((_, tr) => {
+        if ($(tr).find('th').text().trim() === 'Date') date = $(tr).find('td').text().trim();
+      });
+      let imgUrl = $('img[src*="cds/apod"]').first().attr('src') || '';
+      imgUrl = imgUrl.replace(/&amp;/g, '&');
+      if (!title || !imgUrl) throw new Error('parse gagal');
+      const ir = await fetch(imgUrl, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(20000) });
+      if (!ir.ok) throw new Error('gambar ' + ir.status);
+      const buf = Buffer.from(await ir.arrayBuffer());
+      const cap = `🌌 NASA APOD — ${date || 'hari ni'}\n${title}\n\n${expl.slice(0, 700)}${expl.length > 700 ? '...' : ''}`;
+      await sock.sendMessage(from, { image: buf, caption: cap.slice(0, 1024) }, { quoted: msg });
+    } catch (e) { await reply('NASA APOD gagal — cuba lagi.'); }
+    return true;
+  }
   // ---------- batch 2: .ip .konvert .waktu .kira .wiki .saham .sentimen .json .uuid .dadu .coin ----------
   // Semua API disemak hidup 2026-12-08: ip-api.com, exchangerate-api.com,
   // Wikipedia REST, Yahoo Finance chart, alternative.me F&G. .waktu guna Intl
