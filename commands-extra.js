@@ -80,6 +80,10 @@ function scheduleAllMonitors(sock) {
   if (monitorTimer.unref) monitorTimer.unref();
 }
 
+// ---------- .tempmail / .inbox: satu alamat sementara per orang per grup ----------
+function getTempMail() { return readJson('tempmail.json', {}); }
+function saveTempMail(m) { writeJson('tempmail.json', m); }
+
 // ---------- .meme: cache template memegen.link 1 jam ----------
 let memeTemplates = null; let memeTemplatesAt = 0;
 async function getMemeTemplates() {
@@ -655,6 +659,61 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
       const out = await s.jpeg({ quality: 90 }).toBuffer();
       await sock.sendMessage(from, { image: out, caption: `Filter ${name} (${FILTERS[name]}) siap!` }, { quoted: msg });
     } catch (e) { await reply(`Filter gagal: ${e.message}`); }
+    return true;
+  }
+  // ---------- .tempmail / .inbox: email sementara via Guerrilla Mail (free, no key) ----------
+  // API: ajax.php?f=get_email_address / set_email_user / get_email_list (sid_token saja, tanpa cookie).
+  // Email tahan 1 jam (peraturan Guerrilla). Satu alamat per orang per grup.
+  if (cmd === 'tempmail') {
+    const key = `${from}::${sender}`;
+    const all = getTempMail();
+    const arg = (args[0] || '').toLowerCase();
+    const fresh = all[key] && (Date.now() - all[key].createdAt < 50 * 60 * 1000);
+    const name = (/^[a-z0-9._-]{3,30}$/.test(arg) && arg !== 'baru') ? arg : null;
+    if (!arg && fresh) { await reply(`Email sementara kau (masih aktif):\n${all[key].email}\n\nCek inbox: .inbox\nBuat baru: .tempmail baru | Nama sendiri: .tempmail <nama>`); return true; }
+    try {
+      let sid = fresh ? all[key].sid_token : null;
+      let email = fresh ? all[key].email : null;
+      if (!sid) {
+        const r = await fetch('https://www.guerrillamail.com/ajax.php?f=get_email_address&lang=en', { signal: AbortSignal.timeout(12000) });
+        const j = await r.json();
+        if (!j.email_addr || !j.sid_token) throw new Error('guerrilla gagal');
+        sid = j.sid_token; email = j.email_addr;
+      }
+      if (name) {
+        const r2 = await fetch(`https://www.guerrillamail.com/ajax.php?f=set_email_user&email_user=${encodeURIComponent(name)}&lang=en&sid_token=${sid}`, { signal: AbortSignal.timeout(12000) });
+        const j2 = await r2.json();
+        if (j2.email_addr) email = j2.email_addr;
+        else if (j2.alias_error) { await reply(`Nama "${name}" tak boleh guna (${j2.alias_error || 'dah diambil / tak sah'}). Cuba nama lain.`); return true; }
+      }
+      all[key] = { email, sid_token: sid, createdAt: Date.now() };
+      saveTempMail(all);
+      await reply(`Email sementara kau:\n${email}\n\nGuna untuk signup / terima kod. Email tahan 1 jam.\nCek inbox: .inbox`);
+    } catch (e) { await reply('Tempmail gagal — Guerrilla Mail sibuk. Cuba lagi sikit.'); }
+    return true;
+  }
+  if (cmd === 'inbox') {
+    const key = `${from}::${sender}`;
+    const m = getTempMail()[key];
+    if (!m) { await reply('Kau belum ada email sementara. Buat dulu: .tempmail'); return true; }
+    if (Date.now() - m.createdAt > 60 * 60 * 1000) { await reply(`Email ${m.email} dah tamat (1 jam). Buat baru: .tempmail baru`); return true; }
+    try {
+      const r = await fetch(`https://www.guerrillamail.com/ajax.php?f=get_email_list&offset=0&sid_token=${m.sid_token}`, { signal: AbortSignal.timeout(12000) });
+      const j = await r.json();
+      const mails = (j.list || []).filter((e) => !String(e.mail_subject || '').startsWith('Welcome to Guerrilla Mail'));
+      const n = parseInt(args[0], 10);
+      if (n) {
+        const mail = mails[n - 1];
+        if (!mail) { await reply(`Email nombor ${n} tak ada. Taip .inbox untuk senarai.`); return true; }
+        const body = String(mail.mail_body || mail.mail_excerpt || '').replace(/\r\n/g, '\n').slice(0, 2000);
+        const codeMatch = body.match(/(?:code|kod|otp|verification)[^\d]{0,20}(\d{4,8})/i) || body.match(/\b(\d{6})\b/) || body.match(/\b(\d{4,8})\b/);
+        await reply(`Dari: ${mail.mail_from}\nSubjek: ${mail.mail_subject}\n${mail.mail_date}\n\n${body}${codeMatch ? `\n\n🔑 Kod: ${codeMatch[1]}` : ''}`);
+        return true;
+      }
+      if (!mails.length) { await reply(`Inbox ${m.email} kosong lagi.\nDah guna email ni untuk signup? Tunggu sikit, lepas tu taip .inbox lagi.`); return true; }
+      const lines = mails.map((e, i) => `${i + 1}. ${e.mail_read ? ' ' : '●'} ${e.mail_from} — ${e.mail_subject} (${e.mail_date})`);
+      await reply(`Inbox: ${m.email}\n${lines.join('\n')}\n\nBaca: .inbox <nombor>`);
+    } catch (e) { await reply('Inbox gagal — Guerrilla Mail sibuk. Cuba lagi.'); }
     return true;
   }
   if (cmd === 'translate') {
