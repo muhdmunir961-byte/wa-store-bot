@@ -113,6 +113,7 @@ const REAL = [
   ['dadu', 'Fun', '.dadu [jumlah]', '.dadu', 'Baling dadu (max 5 sekali).'],
   ['coin', 'Fun', '.coin', '.coin', 'Lambung duit syiling: Kepala / Ekor.'],
   ['nasa', 'Info', '.nasa [YYYY-MM-DD]', '.nasa 2024-12-08', 'NASA Astronomy Picture of the Day — gambar angkasa + penerangan, boleh pilih tarikh (1995-06-16 sampai hari ni).'],
+  ['peta', 'Tools', '.peta <lokasi> [zoom]', '.peta KLCC', 'Peta satelit god view mana-mana lokasi (Esri + OpenStreetMap, free).'],
   ['tempmail', 'Tools', '.tempmail [nama|baru|drop|tm|domain]', '.tempmail drop', 'Buat email sementara — Guerrilla 1 jam, Maildrop 24 jam, mail.tm akaun kekal. .tempmail domain = senarai domain.'],
   ['inbox', 'Tools', '.inbox [nombor]', '.inbox', 'Cek inbox email sementara kau — senarai + baca, auto-cari kod verifikasi.'],
   // ---- Student ----

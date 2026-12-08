@@ -845,6 +845,44 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     } catch (e) { await reply('Inbox gagal — provider sibuk. Cuba lagi.'); }
     return true;
   }
+  // ---------- .peta: peta satelit god view (top-down) ----------
+  // Geocode Nominatim (free, no key) + tile satelit Esri World Imagery
+  // (free, no key), cantum 3x3 tile dengan sharp. 3D condong macam
+  // Google Earth TAK boleh dari source free — kena Google/Mapbox API key.
+  if (cmd === 'peta') {
+    const q = args.join(' ').trim();
+    if (!q) { await reply('Guna: .peta <lokasi> [zoom]\nContoh: .peta KLCC\n.peta KLCC 15 (zoom 10-18, default 17)\n.peta 3.1593,101.7134 (koordinat)'); return true; }
+    try {
+      let zoom = 17;
+      let query = q;
+      const zm = q.match(/\s+(\d{1,2})$/);
+      if (zm) { const z = parseInt(zm[1], 10); if (z >= 10 && z <= 18) { zoom = z; query = q.slice(0, q.length - zm[0].length).trim(); } }
+      let lat, lon, label;
+      const cm = query.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+      if (cm) { lat = parseFloat(cm[1]); lon = parseFloat(cm[2]); label = `${lat}, ${lon}`; }
+      else {
+        const gr = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=1`, { headers: { 'User-Agent': 'MerlynBot-peta/1.0' }, signal: AbortSignal.timeout(15000) });
+        if (!gr.ok) throw new Error('geocode ' + gr.status);
+        const gj = await gr.json();
+        if (!gj[0]) { await reply(`Lokasi "${query}" tak jumpa. Cuba nama lain / lebih spesifik.`); return true; }
+        lat = parseFloat(gj[0].lat); lon = parseFloat(gj[0].lon); label = gj[0].display_name;
+      }
+      const lon2tile = (lo, z) => Math.floor((lo + 180) / 360 * Math.pow(2, z));
+      const lat2tile = (la, z) => { const rad = la * Math.PI / 180; return Math.floor((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * Math.pow(2, z)); };
+      const cx = lon2tile(lon, zoom), cy = lat2tile(lat, zoom);
+      const tiles = [];
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const tr = await fetch(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${cy + dy}/${cx + dx}`, { headers: { 'User-Agent': 'MerlynBot-peta/1.0' }, signal: AbortSignal.timeout(15000) });
+        if (!tr.ok) throw new Error('tile ' + tr.status);
+        tiles.push({ input: Buffer.from(await tr.arrayBuffer()), left: (dx + 1) * 256, top: (dy + 1) * 256 });
+      }
+      const sharp = require('sharp');
+      const img = await sharp({ create: { width: 768, height: 768, channels: 3, background: { r: 0, g: 0, b: 0 } } }).composite(tiles).jpeg({ quality: 90 }).toBuffer();
+      const cap = `🛰️ ${label.slice(0, 200)}\n${lat.toFixed(5)}, ${lon.toFixed(5)} • zoom ${zoom}\nGod view satelit (top-down).`;
+      await sock.sendMessage(from, { image: img, caption: cap.slice(0, 1024) }, { quoted: msg });
+    } catch (e) { await reply('Peta gagal — cuba lagi.'); }
+    return true;
+  }
   // ---------- .nasa: NASA Astronomy Picture of the Day via scrape ----------
   // api.nasa.gov BLOCK dari VM ni (upstream connect error, 3x). Website
   // science.nasa.gov/apod/ hidup (200) — parse hero: h2.display-48 (tajuk),
