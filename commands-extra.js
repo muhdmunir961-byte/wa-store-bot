@@ -845,6 +845,47 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     } catch (e) { await reply('Inbox gagal — provider sibuk. Cuba lagi.'); }
     return true;
   }
+  // ---------- .langit: kapal terbang live atas lokasi (adsb.lol) ----------
+  // OpenSky BLOCK dari VM ni (000 direct + proxy). Bypass: adsb.lol
+  // (free, no key) — /v2/point/{lat}/{lon}/{dist-nm}. airplanes.live
+  // 403 kena key, FR24 kena Cloudflare challenge, corsproxy kena key,
+  // allorigins rate-limit/522, adsb.fi 404.
+  if (cmd === 'langit') {
+    const q = args.join(' ').trim();
+    if (!q) { await reply('Guna: .langit <lokasi>\nContoh: .langit KLCC\n.langit 3.1593,101.7134'); return true; }
+    try {
+      let lat, lon, label;
+      const cm = q.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
+      if (cm) { lat = parseFloat(cm[1]); lon = parseFloat(cm[2]); label = `${lat}, ${lon}`; }
+      else {
+        const gr = await fetch(`https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(q)}&format=json&limit=1`, { headers: { 'User-Agent': 'MerlynBot-langit/1.0' }, signal: AbortSignal.timeout(15000) });
+        if (!gr.ok) throw new Error('geocode ' + gr.status);
+        const gj = await gr.json();
+        if (!gj[0]) { await reply(`Lokasi "${q}" tak jumpa. Cuba nama lain / lebih spesifik.`); return true; }
+        lat = parseFloat(gj[0].lat); lon = parseFloat(gj[0].lon); label = gj[0].display_name.split(',').slice(0, 2).join(',');
+      }
+      const r = await fetch(`https://api.adsb.lol/v2/point/${lat}/${lon}/100`, { headers: { 'User-Agent': 'MerlynBot-langit/1.0' }, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) throw new Error('adsb.lol ' + r.status);
+      const j = await r.json();
+      const ac = (j.ac || []).filter((a) => typeof a.lat === 'number' && typeof a.lon === 'number');
+      if (!ac.length) { await reply(`Tiada kapal terbang dalam radius 100 batu nautika dari ${label} sekarang.`); return true; }
+      const hav = (la1, lo1, la2, lo2) => { const R = 6371, p1 = la1 * Math.PI / 180, p2 = la2 * Math.PI / 180, dp = (la2 - la1) * Math.PI / 180, dl = (lo2 - lo1) * Math.PI / 180; const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(a)); };
+      ac.sort((a, b) => hav(lat, lon, a.lat, a.lon) - hav(lat, lon, b.lat, b.lon));
+      const top = ac.slice(0, 8);
+      const lines = top.map((a, i) => {
+        const fl = (a.flight || '').trim() || a.hex || '?';
+        const reg = a.r || '-';
+        const typ = a.t || '-';
+        const alt = a.alt_baro === 'ground' ? 'di darat' : (typeof a.alt_baro === 'number' ? `${Math.round(a.alt_baro).toLocaleString('en-US')}ft` : '-');
+        const spd = typeof a.gs === 'number' ? `${Math.round(a.gs * 1.852)}km/j` : '-';
+        const trk = typeof a.track === 'number' ? `${Math.round(a.track)}°` : '-';
+        const dist = `${Math.round(hav(lat, lon, a.lat, a.lon))}km`;
+        return `${i + 1}. ${fl} • ${reg} • ${typ} • ${alt} • ${spd} • arah ${trk} • ${dist}`;
+      }).join('\n');
+      await reply(`✈️ Kapal terbang atas ${label} (radius 100nm, ${ac.length} buah):\n${lines}`);
+    } catch (e) { await reply('Langit gagal — cuba lagi.'); }
+    return true;
+  }
   // ---------- .cctv: CCTV live lebuhraya Malaysia (LLM) ----------
   // API LLM: GET index.php/awam/get_data_ajax?highway=<KOD> -> JSON ada BOM
   // (strip \uFEFF sebelum parse). Data: location_name, date_modified,
