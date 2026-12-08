@@ -850,9 +850,15 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
   // (free, no key) — /v2/point/{lat}/{lon}/{dist-nm}. airplanes.live
   // 403 kena key, FR24 kena Cloudflare challenge, corsproxy kena key,
   // allorigins rate-limit/522, adsb.fi 404.
+  // FOTO: .langit <lokasi> foto — gambar kapal ikut pendaftaran dari
+  // Wikimedia Commons (free, no key), hantar BULK serentak (loop tanpa
+  // delay, WhatsApp group jadi album) — bukan satu per satu.
   if (cmd === 'langit') {
-    const q = args.join(' ').trim();
-    if (!q) { await reply('Guna: .langit <lokasi>\nContoh: .langit KLCC\n.langit 3.1593,101.7134'); return true; }
+    let q = args.join(' ').trim();
+    if (!q) { await reply('Guna: .langit <lokasi> [foto]\nContoh: .langit KLCC\n.langit KLCC foto (gambar kapal, bulk)\n.langit 3.1593,101.7134'); return true; }
+    const fotoMode = /\bfoto\b/i.test(q);
+    q = q.replace(/\bfoto\b/ig, '').replace(/\s+/g, ' ').trim();
+    if (!q) { await reply('Guna: .langit <lokasi> [foto]\nContoh: .langit KLCC foto'); return true; }
     try {
       let lat, lon, label;
       const cm = q.match(/^(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
@@ -872,7 +878,7 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
       const hav = (la1, lo1, la2, lo2) => { const R = 6371, p1 = la1 * Math.PI / 180, p2 = la2 * Math.PI / 180, dp = (la2 - la1) * Math.PI / 180, dl = (lo2 - lo1) * Math.PI / 180; const a = Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(a)); };
       ac.sort((a, b) => hav(lat, lon, a.lat, a.lon) - hav(lat, lon, b.lat, b.lon));
       const top = ac.slice(0, 8);
-      const lines = top.map((a, i) => {
+      const fmt = (a, i) => {
         const fl = (a.flight || '').trim() || a.hex || '?';
         const reg = a.r || '-';
         const typ = a.t || '-';
@@ -881,8 +887,36 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
         const trk = typeof a.track === 'number' ? `${Math.round(a.track)}°` : '-';
         const dist = `${Math.round(hav(lat, lon, a.lat, a.lon))}km`;
         return `${i + 1}. ${fl} • ${reg} • ${typ} • ${alt} • ${spd} • arah ${trk} • ${dist}`;
-      }).join('\n');
-      await reply(`✈️ Kapal terbang atas ${label} (radius 100nm, ${ac.length} buah):\n${lines}`);
+      };
+      const listTxt = `✈️ Kapal terbang atas ${label} (radius 100nm, ${ac.length} buah):\n${top.map(fmt).join('\n')}`;
+      if (fotoMode) {
+        const withReg = top.filter((a) => a.r).slice(0, 4);
+        const UA = { 'User-Agent': 'MerlynBot-langit/1.0 (https://merlynn.web.id)' };
+        const photos = await Promise.all(withReg.map(async (a) => {
+          try {
+            const cr = await fetch(`https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=${encodeURIComponent(a.r)}&gsrnamespace=6&gsrlimit=1&prop=imageinfo&iiprop=url&iiurlwidth=800`, { headers: UA, signal: AbortSignal.timeout(12000) });
+            if (!cr.ok) return null;
+            const cj = await cr.json();
+            const pages = Object.values((cj.query || {}).pages || {});
+            const info = pages[0] && pages[0].imageinfo && pages[0].imageinfo[0];
+            const url = info && (info.thumburl || info.url);
+            if (!url) return null;
+            const ir = await fetch(url, { headers: UA, signal: AbortSignal.timeout(20000) });
+            if (!ir.ok || !(ir.headers.get('content-type') || '').startsWith('image/')) return null;
+            return { a, buf: Buffer.from(await ir.arrayBuffer()) };
+          } catch { return null; }
+        }));
+        const ok = photos.filter(Boolean);
+        // BULK: hantar semua gambar serentak tanpa delay — WhatsApp group jadi album.
+        for (let i = 0; i < ok.length; i++) {
+          const { a, buf } = ok[i];
+          const idx = top.indexOf(a);
+          await sock.sendMessage(from, { image: buf, caption: fmt(a, idx) }, { quoted: msg });
+        }
+        await reply(listTxt + (ok.length ? `\n\n📷 ${ok.length} gambar dihantar bulk di atas.` : '\n\n(Tiada gambar kapal dijumpai di Wikimedia Commons.)'));
+      } else {
+        await reply(listTxt);
+      }
     } catch (e) { await reply('Langit gagal — cuba lagi.'); }
     return true;
   }
