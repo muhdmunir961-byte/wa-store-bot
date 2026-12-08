@@ -280,6 +280,43 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     } catch (e) { await reply(`hd gagal: ${e.message}`); }
     return true;
   }
+  if (cmd === 'loadtest' || cmd === 'stresstest') {
+    // Load test ringan untuk software engineer — BUKAN DDoS. Cap ketat
+    // (max 100 request, 10 serentak, timeout 8s) supaya tak boleh jadi
+    // senjata. Test website sendiri / yang kau ada kebenaran saja.
+    let url = (args[0] || '').trim();
+    if (!url) { await reply('Guna: .loadtest <url> [jumlah] [serentak]\nContoh: .loadtest https://example.com 50 5\nMax: 100 request, 10 serentak. Test website kau sendiri / yang ada kebenaran saja.'); return true; }
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    let total = parseInt(args[1], 10); if (!total || total < 1) total = 50; total = Math.min(total, 100);
+    let conc = parseInt(args[2], 10); if (!conc || conc < 1) conc = 5; conc = Math.min(conc, 10);
+    await reply(`Load test mula: ${url}\n${total} request, ${conc} serentak...`);
+    const t0 = Date.now();
+    const lats = []; let ok = 0, fail = 0; const fails = {};
+    let idx = 0;
+    async function worker() {
+      while (idx < total) {
+        idx++;
+        const s = Date.now();
+        try {
+          const r = await fetch(url, { signal: AbortSignal.timeout(8000), headers: { 'User-Agent': 'MerlynBot-loadtest/1.0' } });
+          lats.push(Date.now() - s);
+          if (r.status >= 200 && r.status < 300) ok++;
+          else { fail++; fails[r.status] = (fails[r.status] || 0) + 1; }
+        } catch (e) { fail++; const k = e.name === 'TimeoutError' ? 'timeout' : 'error'; fails[k] = (fails[k] || 0) + 1; }
+      }
+    }
+    await Promise.all(Array.from({ length: conc }, () => worker()));
+    const dt = (Date.now() - t0) / 1000;
+    lats.sort((a, b) => a - b);
+    const avg = lats.length ? Math.round(lats.reduce((a, b) => a + b, 0) / lats.length) : 0;
+    const min = lats[0] || 0, max = lats[lats.length - 1] || 0;
+    const p95 = lats.length ? lats[Math.min(lats.length - 1, Math.floor(lats.length * 0.95))] : 0;
+    const rps = (total / Math.max(dt, 0.01)).toFixed(1);
+    const failStr = Object.entries(fails).map(([k, v]) => `${k} x${v}`).join(', ') || '-';
+    const verdict = fail === 0 ? 'Server steady — semua request lepas.' : (fail / total > 0.5 ? 'Lebih separuh gagal — server struggle / block.' : 'Ada yang gagal — semak status kat atas.');
+    await reply(`Hasil load test: ${url}\nRequest: ${total} (${ok} OK, ${fail} gagal)\nMasa: ${dt.toFixed(1)}s | ${rps} req/s\nLatency: min ${min}ms, avg ${avg}ms, p95 ${p95}ms, max ${max}ms\nGagal: ${failStr}\n${verdict}`);
+    return true;
+  }
   if (cmd === 'translate') {
     let fromLang = null, text = rest;
     const first = (args[0] || '').toLowerCase();
