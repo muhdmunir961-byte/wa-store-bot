@@ -53,6 +53,44 @@ function scheduleAllReminders(sock) {
   }
 }
 
+// ---------- .monitor: check site tiap 30 min, alert grup bila status berubah ----------
+function getMonitors() { return readJson('monitor.json', []); }
+function saveMonitors(m) { writeJson('monitor.json', m); }
+async function checkOneMonitor(sock, m) {
+  let up = false, info = '';
+  try {
+    const r = await fetch(m.url, { signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'MerlynBot-monitor/1.0' } });
+    up = r.status >= 200 && r.status < 500; info = String(r.status);
+  } catch (e) { up = false; info = e.name === 'TimeoutError' ? 'timeout' : 'error'; }
+  if (m.lastStatus !== undefined && m.lastStatus !== up) {
+    const txt = up ? `✅ ${m.url} dah HIDUP balik (status ${info})` : `⚠️ ${m.url} DOWN (status: ${info}) — semak server kau!`;
+    try { await sock.sendMessage(m.group, { text: txt }); } catch {}
+  }
+  m.lastStatus = up; m.lastCheck = new Date().toISOString();
+  return m;
+}
+let monitorTimer = null;
+function scheduleAllMonitors(sock) {
+  if (monitorTimer) return;
+  monitorTimer = setInterval(async () => {
+    const list = getMonitors();
+    for (let i = 0; i < list.length; i++) list[i] = await checkOneMonitor(sock, list[i]);
+    saveMonitors(list);
+  }, 30 * 60 * 1000);
+  if (monitorTimer.unref) monitorTimer.unref();
+}
+
+// ---------- .meme: cache template memegen.link 1 jam ----------
+let memeTemplates = null; let memeTemplatesAt = 0;
+async function getMemeTemplates() {
+  if (memeTemplates && Date.now() - memeTemplatesAt < 3600e3) return memeTemplates;
+  const r = await fetch('https://api.memegen.link/templates', { signal: AbortSignal.timeout(10000) });
+  const j = await r.json();
+  memeTemplates = j.map((t) => ({ id: t.id, name: t.name, lines: t.lines }));
+  memeTemplatesAt = Date.now();
+  return memeTemplates;
+}
+
 // ---------- AFK ----------
 function getAfk() { return readJson('afk.json', {}); }
 function setAfk(jid, key, reason) { const a = getAfk(); a[key] = { reason, at: new Date().toISOString(), jid }; writeJson('afk.json', a); }
@@ -317,51 +355,306 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     await reply(`Hasil load test: ${url}\nRequest: ${total} (${ok} OK, ${fail} gagal)\nMasa: ${dt.toFixed(1)}s | ${rps} req/s\nLatency: min ${min}ms, avg ${avg}ms, p95 ${p95}ms, max ${max}ms\nGagal: ${failStr}\n${verdict}`);
     return true;
   }
-  if (cmd === 'ddos') {
-    // Stress test BERAT — owner saja. Ini load test dari satu server
-    // (bukan botnet / amplification), tapi cukup kuat untuk jatuhkan
-    // website kecil — sebab tu owner-only + cooldown 5 min + block IP
-    // dalaman. Test website sendiri / yang ada kebenaran bertulis saja.
-    if (!isOwner) { await reply('Command .ddos owner saja — power dia besar, engineer bagi URL kat owner untuk test.'); return true; }
+  // ---------- batch github-plan: cekweb / ss / crypto / monitor / meme / dns / whois / base64 / str / repo / repomix / filter ----------
+  // Semua free / no-key. Sumber: CoinGecko, dns.google, Verisign RDAP, GitHub API,
+  // memegen.link, sharp, puppeteer. Underrated gems (changedetection.io, Sttr,
+  // Cobalt, repomix, SkillSpector) jadi inspirasi; hype overrated (Strata /
+  // local-LLM besar, FreeHand) tak dikejar — bridge Muse dah cukup.
+  if (cmd === 'cekweb') {
     let url = (args[0] || '').trim();
-    if (!url) { await reply('Guna: .ddos <url> [jumlah] [serentak]\nContoh: .ddos https://website-kau.com 1000 50\nMax: 2000 request, 50 serentak, cooldown 5 min. Owner saja. Test website sendiri / yang ada kebenaran saja.'); return true; }
+    if (!url) { await reply('Guna: .cekweb <url>\nContoh: .cekweb https://kyuurzy.com\nCek status, masa respon, server + SSL expiry.'); return true; }
     if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
     let host = '';
-    try { host = new URL(url).hostname.toLowerCase(); } catch { await reply('URL tak sah. Contoh: .ddos https://example.com 500 20'); return true; }
-    // Block sasaran dalaman (SSRF): localhost + IP private + metadata cloud.
-    if (/^(localhost|.*\.local|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|169\.254\.\d+\.\d+|\[::1\])$/.test(host)) { await reply('IP/host dalaman tak boleh di-test (localhost / private IP / cloud metadata).'); return true; }
-    const cd = readJson('ddos-cooldown.json', {});
-    const last = cd[from] || 0;
-    if (Date.now() - last < 5 * 60 * 1000) { await reply(`Cooldown .ddos: cuba lagi dalam ${Math.ceil((5 * 60 * 1000 - (Date.now() - last)) / 60000)} minit.`); return true; }
-    let total = parseInt(args[1], 10); if (!total || total < 1) total = 1000; total = Math.min(total, 2000);
-    let conc = parseInt(args[2], 10); if (!conc || conc < 1) conc = 50; conc = Math.min(conc, 50);
-    cd[from] = Date.now(); writeJson('ddos-cooldown.json', cd);
-    await reply(`Stress test mula: ${url}\n${total} request, ${conc} serentak — owner run, tunggu...`);
+    try { host = new URL(url).hostname; } catch { await reply('URL tak sah. Contoh: .cekweb https://example.com'); return true; }
     const t0 = Date.now();
-    const lats = []; let ok = 0, fail = 0; const fails = {};
-    let idx = 0;
-    async function worker() {
-      while (idx < total) {
-        idx++;
-        const s = Date.now();
-        try {
-          const r = await fetch(url, { signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'MerlynBot-stresstest/1.0' } });
-          lats.push(Date.now() - s);
-          if (r.status >= 200 && r.status < 300) ok++;
-          else { fail++; fails[r.status] = (fails[r.status] || 0) + 1; }
-        } catch (e) { fail++; const k = e.name === 'TimeoutError' ? 'timeout' : 'error'; fails[k] = (fails[k] || 0) + 1; }
-      }
+    let status = '', server = '', ctype = '', size = '';
+    try {
+      const r = await fetch(url, { signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'MerlynBot-cekweb/1.0' }, redirect: 'manual' });
+      status = `${r.status} ${r.statusText || ''}`.trim();
+      server = r.headers.get('server') || '-';
+      ctype = r.headers.get('content-type') || '-';
+      const len = r.headers.get('content-length');
+      size = len ? `${(parseInt(len, 10) / 1024).toFixed(1)} KB` : 'tak dinyatakan';
+    } catch (e) {
+      await reply(`Cek web: ${url}\nStatus: GAGAL — ${e.name === 'TimeoutError' ? 'timeout 10s' : 'tak dapat sambung'}\nSite mungkin down / block bot.`);
+      return true;
     }
-    await Promise.all(Array.from({ length: conc }, () => worker()));
-    const dt = (Date.now() - t0) / 1000;
-    lats.sort((a, b) => a - b);
-    const avg = lats.length ? Math.round(lats.reduce((a, b) => a + b, 0) / lats.length) : 0;
-    const min = lats[0] || 0, max = lats[lats.length - 1] || 0;
-    const p95 = lats.length ? lats[Math.min(lats.length - 1, Math.floor(lats.length * 0.95))] : 0;
-    const rps = (total / Math.max(dt, 0.01)).toFixed(1);
-    const failStr = Object.entries(fails).map(([k, v]) => `${k} x${v}`).join(', ') || '-';
-    const verdict = fail === 0 ? 'Server tahan — semua request lepas.' : (fail / total > 0.5 ? 'Lebih separuh gagal — server jatuh / block. Naik taraf infra sebelum production.' : 'Ada yang gagal — semak status kat atas.');
-    await reply(`Hasil stress test: ${url}\nRequest: ${total} (${ok} OK, ${fail} gagal)\nMasa: ${dt.toFixed(1)}s | ${rps} req/s\nLatency: min ${min}ms, avg ${avg}ms, p95 ${p95}ms, max ${max}ms\nGagal: ${failStr}\n${verdict}`);
+    const ms = Date.now() - t0;
+    let ssl = 'bukan HTTPS';
+    if (url.startsWith('https://')) {
+      try {
+        const tls = require('tls');
+        const cert = await new Promise((res, rej) => {
+          const s = tls.connect({ host, port: 443, servername: host, timeout: 8000 }, () => { const c = s.getPeerCertificate(); s.end(); res(c); });
+          s.on('error', rej); s.on('timeout', () => { s.destroy(); rej(new Error('timeout')); });
+        });
+        if (cert && cert.valid_to) {
+          const exp = new Date(cert.valid_to);
+          const days = Math.ceil((exp.getTime() - Date.now()) / 86400000);
+          ssl = `tamat ${exp.toISOString().slice(0, 10)} (${days >= 0 ? days + ' hari lagi' : 'DAH TAMAT ' + Math.abs(days) + ' hari'})`;
+        } else ssl = 'tak dapat baca cert';
+      } catch { ssl = 'tak dapat baca cert'; }
+    }
+    await reply(`Cek web: ${url}\nStatus: ${status}\nRespon: ${ms}ms\nServer: ${server}\nJenis: ${ctype}\nSaiz: ${size}\nSSL: ${ssl}`);
+    return true;
+  }
+  if (cmd === 'ss') {
+    // Screenshot via thum.io (free, no key) — puppeteer tak boleh lalu
+    // proxy VM ni (ERR_TUNNEL_CONNECTION_FAILED). thum.io render async:
+    // fetch pertama trigger render (balas spinner GIF), fetch kedua
+    // (~12s lepas tu) baru dapat screenshot sebenar (PNG).
+    let url = (args[0] || '').trim();
+    if (!url) { await reply('Guna: .ss <url>\nContoh: .ss https://kyuurzy.com\nScreenshot website, gambar terus masuk grup.'); return true; }
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    await reply(`Screenshot ${url} — tunggu ~15 saat...`);
+    try {
+      const shotUrl = `https://image.thum.io/get/width/1280/crop/800/${url}`;
+      const grab = async () => {
+        const r = await fetch(shotUrl, { signal: AbortSignal.timeout(25000), headers: { 'User-Agent': 'MerlynBot-ss/1.0' } });
+        if (!r.ok) throw new Error('thum.io ' + r.status);
+        return { type: r.headers.get('content-type') || '', buf: Buffer.from(await r.arrayBuffer()) };
+      };
+      let shot = await grab();
+      if (shot.type.includes('gif')) { await sleep(12000); shot = await grab(); }
+      if (shot.type.includes('gif')) { await sleep(10000); shot = await grab(); }
+      const note = shot.type.includes('gif') ? '\n(Site berat — screenshot mungkin masih loading, cuba .ss lagi.)' : '';
+      await sock.sendMessage(from, { image: shot.buf, caption: `Screenshot: ${url}${note}` }, { quoted: msg });
+    } catch (e) { await reply(`Screenshot gagal: ${String(e.message || e).slice(0, 120)}`); }
+    return true;
+  }
+  if (cmd === 'crypto') {
+    const MAP = { btc: 'bitcoin', eth: 'ethereum', sol: 'solana', doge: 'dogecoin', xrp: 'ripple', ada: 'cardano', usdt: 'tether', bnb: 'binancecoin', ltc: 'litecoin', link: 'chainlink', dot: 'polkadot', avax: 'avalanche-2', trx: 'tron', ton: 'toncoin', shib: 'shiba-inu' };
+    const names = (args.length ? args : ['btc']).map((a) => a.toLowerCase());
+    const ids = []; const labels = {};
+    for (const n of names) { const id = MAP[n] || n; if (!ids.includes(id)) { ids.push(id); labels[id] = n.toUpperCase(); } }
+    if (ids.length > 5) ids.length = 5;
+    try {
+      const r = await fetch(`https://api.coingecko.com/api/v3/simple/price?ids=${ids.join(',')}&vs_currencies=usd,myr&include_24hr_change=true`, { signal: AbortSignal.timeout(12000) });
+      if (!r.ok) throw new Error('coingecko ' + r.status);
+      const j = await r.json();
+      const lines = [];
+      for (const id of ids) {
+        const d = j[id];
+        if (!d) { lines.push(`${labels[id]}: tak jumpa (cuba btc/eth/sol/doge/xrp)`); continue; }
+        const ch = d.usd_24h_change;
+        const arrow = ch > 0 ? '▲' : ch < 0 ? '▼' : '—';
+        const fmt = (n) => n >= 1000 ? n.toLocaleString('en-US', { maximumFractionDigits: 2 }) : n.toFixed(2);
+        lines.push(`${labels[id]}: $${fmt(d.usd)} | RM${fmt(d.myr)} ${arrow} ${Math.abs(ch).toFixed(2)}% (24j)`);
+      }
+      await reply(`Harga crypto (CoinGecko):\n${lines.join('\n')}`);
+    } catch (e) { await reply('Crypto gagal — CoinGecko sibuk / had API. Cuba lagi sikit.'); }
+    return true;
+  }
+  if (cmd === 'monitor') {
+    const sub = (args[0] || '').toLowerCase();
+    const list = getMonitors().filter((m) => m.group === from);
+    if (sub === 'list') {
+      if (!list.length) { await reply('Tiada site dimonitor. Guna: .monitor <url>'); return true; }
+      const lines = list.map((m, i) => `${i + 1}. ${m.url} — ${m.lastStatus === undefined ? 'belum dicek' : m.lastStatus ? 'UP ✅' : 'DOWN ⚠️'} (cek: ${m.lastCheck ? m.lastCheck.slice(0, 16).replace('T', ' ') : '-'})`);
+      await reply(`Site dimonitor (cek tiap 30 minit):\n${lines.join('\n')}\nHenti: .monitor stop <url>`);
+      return true;
+    }
+    if (sub === 'stop') {
+      const url = (args[1] || '').trim();
+      if (!url) { await reply('Guna: .monitor stop <url>'); return true; }
+      const all = getMonitors();
+      const kept = all.filter((m) => !(m.group === from && m.url.includes(url)));
+      if (kept.length === all.length) { await reply('URL tu tak ada dalam senarai monitor.'); return true; }
+      saveMonitors(kept);
+      await reply(`Monitor dihenti: ${url}`);
+      return true;
+    }
+    let url = (args[0] || '').trim();
+    if (!url) { await reply('Guna: .monitor <url> | .monitor list | .monitor stop <url>\nContoh: .monitor https://kyuurzy.com\nBot check tiap 30 minit, alert grup kalau down / hidup balik. Max 5 site per grup.'); return true; }
+    if (!/^https?:\/\//i.test(url)) url = 'https://' + url;
+    try { new URL(url); } catch { await reply('URL tak sah.'); return true; }
+    if (list.length >= 5) { await reply('Max 5 site per grup. Henti satu dulu: .monitor stop <url>'); return true; }
+    if (list.some((m) => m.url === url)) { await reply(`${url} dah dimonitor.`); return true; }
+    const all = getMonitors();
+    const entry = { url, group: from, lastStatus: undefined, lastCheck: null, by: sender };
+    all.push(entry);
+    saveMonitors(all);
+    await checkOneMonitor(sock, entry);
+    saveMonitors(all);
+    await reply(`Monitor ON: ${url}\nAku check tiap 30 minit, alert sini kalau down / hidup balik.\nStatus sekarang: ${entry.lastStatus ? 'UP ✅' : 'DOWN ⚠️'}`);
+    return true;
+  }
+  if (cmd === 'meme') {
+    const parts = rest.split('|').map((s) => s.trim());
+    const tplName = (parts[0] || '').toLowerCase();
+    if (!tplName) {
+      // Bare .meme = meme rawak (kelakuan lama, kekal) + hint buat sendiri.
+      try {
+        const m = await X2.getMeme();
+        const hint = 'Nak buat sendiri: .meme drake | atas | bawah (.meme list = template)';
+        if (/\.(jpg|jpeg|png)$/i.test(m.url)) await sock.sendMessage(from, { image: { url: m.url }, caption: `${m.title}\n${hint}` }, { quoted: msg });
+        else await reply(`${m.title}\n${m.url}\n${hint}`);
+      } catch { await reply('Meme rawak gagal. Cuba: .meme drake | atas | bawah'); }
+      return true;
+    }
+    if (tplName === 'list') {
+      try {
+        const ts = await getMemeTemplates();
+        const pop = ['drake', 'distracted-boyfriend', 'two-buttons', 'bernie-sanders', 'buzz-woody', 'change-my-mind', 'success-kid', 'gru', 'one-does-not-simply', 'disaster-girl'];
+        const names = pop.map((id) => { const t = ts.find((x) => x.id === id); return t ? `${t.id} (${t.name})` : id; });
+        await reply(`Template popular:\n${names.join('\n')}\nJumlah template: ${ts.length} — taip nama template lain pun boleh.\nGuna: .meme <template> | <atas> | <bawah>`);
+      } catch { await reply('Guna: .meme <template> | <atas> | <bawah>\nContoh: .meme drake | aku | kawan aku'); }
+      return true;
+    }
+    const top = parts[1] || '_'; const bottom = parts[2] || '_';
+    const slug = (s) => encodeURIComponent(String(s || '_').replace(/_/g, '__').replace(/ /g, '_'));
+    try {
+      const ts = await getMemeTemplates();
+      const t = ts.find((x) => x.id === tplName) || ts.find((x) => x.name.toLowerCase().includes(tplName));
+      if (!t) { await reply(`Template "${tplName}" tak jumpa. Taip .meme saja untuk tengok template popular.`); return true; }
+      const imgUrl = `https://api.memegen.link/images/${t.id}/${slug(top)}/${slug(bottom)}.jpg`;
+      await sock.sendMessage(from, { image: { url: imgUrl }, caption: `Meme: ${t.name}` }, { quoted: msg });
+    } catch (e) { await reply('Meme gagal — memegen.link sibuk. Cuba lagi.'); }
+    return true;
+  }
+  if (cmd === 'dns') {
+    const domain = (args[0] || '').trim();
+    const type = (args[1] || 'A').toUpperCase();
+    if (!domain) { await reply('Guna: .dns <domain> [jenis]\nContoh: .dns kyuurzy.com | .dns kyuurzy.com MX\nJenis: A, AAAA, MX, TXT, NS, CNAME'); return true; }
+    const okTypes = ['A', 'AAAA', 'MX', 'TXT', 'NS', 'CNAME'];
+    const t = okTypes.includes(type) ? type : 'A';
+    try {
+      const r = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(domain)}&type=${t}`, { signal: AbortSignal.timeout(10000) });
+      const j = await r.json();
+      if (j.Status !== 0 || !j.Answer || !j.Answer.length) { await reply(`DNS ${domain} (${t}): tiada rekod / domain tak wujud.`); return true; }
+      const lines = j.Answer.map((a) => `• ${a.data} (TTL ${a.TTL}s)`);
+      await reply(`DNS ${domain} (${t}):\n${lines.join('\n')}`);
+    } catch { await reply('DNS gagal — dns.google sibuk. Cuba lagi.'); }
+    return true;
+  }
+  if (cmd === 'whois') {
+    const domain = (args[0] || '').trim().toLowerCase();
+    if (!domain) { await reply('Guna: .whois <domain>\nContoh: .whois github.com'); return true; }
+    const tld = domain.split('.').pop();
+    const base = (tld === 'com' || tld === 'net') ? `https://rdap.verisign.com/${tld}/v1/domain/${domain}` : `https://rdap.org/domain/${domain}`;
+    try {
+      const r = await fetch(base, { signal: AbortSignal.timeout(12000), headers: { Accept: 'application/rdap+json' } });
+      if (!r.ok) throw new Error('rdap ' + r.status);
+      const j = await r.json();
+      const ev = {};
+      for (const e of (j.events || [])) ev[e.eventAction] = e.eventDate;
+      let registrar = '-';
+      for (const ent of (j.entities || [])) {
+        if ((ent.roles || []).includes('registrar')) {
+          const fn = (ent.vcardArray && ent.vcardArray[1] || []).find((x) => x[0] === 'fn');
+          registrar = (fn && fn[3]) || '-';
+          break;
+        }
+      }
+      const fmtD = (s) => s ? s.slice(0, 10) : '-';
+      let expLine = fmtD(ev.expiration);
+      if (ev.expiration) {
+        const days = Math.ceil((new Date(ev.expiration).getTime() - Date.now()) / 86400000);
+        expLine += days >= 0 ? ` (${days} hari lagi)` : ' (DAH TAMAT)';
+      }
+      const status = (j.status || []).join(', ') || '-';
+      await reply(`Whois: ${j.ldhName || domain}\nRegistrar: ${registrar}\nDaftar: ${fmtD(ev.registration)}\nTamat: ${expLine}\nStatus: ${status}`);
+    } catch (e) { await reply(`Whois gagal untuk ${domain} — RDAP tak balas / domain tak wujud. Cuba: https://who.is/whois/${domain}`); }
+    return true;
+  }
+  if (cmd === 'base64') {
+    const mode = (args[0] || 'encode').toLowerCase();
+    let text = '';
+    if (mode === 'encode' || mode === 'decode') text = args.slice(1).join(' ');
+    else text = args.join(' ');
+    if (!text) { await reply('Guna: .base64 <teks> | .base64 decode <base64>\nContoh: .base64 hello | .base64 decode aGVsbG8='); return true; }
+    try {
+      if (mode === 'decode') await reply(`Base64 decode:\n${Buffer.from(text.replace(/\s/g, ''), 'base64').toString('utf8')}`);
+      else await reply(`Base64 encode:\n${Buffer.from(text, 'utf8').toString('base64')}`);
+    } catch { await reply('Base64 gagal — teks tak sah.'); }
+    return true;
+  }
+  if (cmd === 'str') {
+    const aksi = (args[0] || '').toLowerCase();
+    const text = args.slice(1).join(' ');
+    if (!aksi || !text) { await reply('Guna: .str <aksi> <teks>\nAksi: upper, lower, reverse, len, md5, sha256, urlenc, urldec\nContoh: .str md5 hello'); return true; }
+    if (text.length > 1000) { await reply('Teks max 1000 aksara.'); return true; }
+    const crypto = require('crypto');
+    let out = '';
+    if (aksi === 'upper') out = text.toUpperCase();
+    else if (aksi === 'lower') out = text.toLowerCase();
+    else if (aksi === 'reverse') out = [...text].reverse().join('');
+    else if (aksi === 'len' || aksi === 'length') out = `Panjang: ${text.length} aksara, ${text.split(/\s+/).filter(Boolean).length} perkataan`;
+    else if (aksi === 'md5') out = crypto.createHash('md5').update(text).digest('hex');
+    else if (aksi === 'sha256') out = crypto.createHash('sha256').update(text).digest('hex');
+    else if (aksi === 'urlenc') out = encodeURIComponent(text);
+    else if (aksi === 'urldec') { try { out = decodeURIComponent(text); } catch { await reply('URL decode gagal — teks tak sah.'); return true; } }
+    else { await reply('Aksi tak kenal. Aksi: upper, lower, reverse, len, md5, sha256, urlenc, urldec'); return true; }
+    await reply(out);
+    return true;
+  }
+  if (cmd === 'repo') {
+    const full = (args[0] || '').trim().replace(/^https?:\/\/github\.com\//i, '');
+    if (!full || !/^[^/\s]+\/[^/\s]+$/.test(full)) { await reply('Guna: .repo <owner/repo>\nContoh: .repo grafana/k6'); return true; }
+    try {
+      const r = await fetch(`https://api.github.com/repos/${full}`, { signal: AbortSignal.timeout(12000), headers: { 'User-Agent': 'MerlynBot', Accept: 'application/vnd.github+json' } });
+      if (r.status === 404) { await reply(`Repo ${full} tak jumpa (private / salah nama?).`); return true; }
+      if (!r.ok) throw new Error('github ' + r.status);
+      const j = await r.json();
+      await reply(`Repo: ${j.full_name}\n${j.description || '—'}\n⭐ ${j.stargazers_count.toLocaleString()} | 🍴 ${j.forks_count.toLocaleString()} | 🐛 ${j.open_issues_count} isu\nBahasa: ${j.language || '-'} | Lesen: ${(j.license && j.license.spdx_id) || '-'}\nUpdate: ${String(j.updated_at || '').slice(0, 10)}\n${j.html_url}`);
+    } catch { await reply('Repo gagal — GitHub API sibuk / had request. Cuba lagi.'); }
+    return true;
+  }
+  if (cmd === 'repomix') {
+    const full = (args[0] || '').trim().replace(/^https?:\/\/github\.com\//i, '');
+    if (!full || !/^[^/\s]+\/[^/\s]+$/.test(full)) { await reply('Guna: .repomix <owner/repo>\nContoh: .repomix grafana/k6\nBot pack repo jadi satu fail teks (untuk bagi kat AI). Max 100 fail / 200KB — fail besar & binary skip.'); return true; }
+    await reply(`Pack repo ${full} — tunggu sikit...`);
+    try {
+      const H = { 'User-Agent': 'MerlynBot', Accept: 'application/vnd.github+json' };
+      const info = await (await fetch(`https://api.github.com/repos/${full}`, { signal: AbortSignal.timeout(12000), headers: H })).json();
+      if (info.message === 'Not Found') { await reply(`Repo ${full} tak jumpa.`); return true; }
+      const branch = info.default_branch || 'main';
+      const tree = await (await fetch(`https://api.github.com/repos/${full}/git/trees/${branch}?recursive=1`, { signal: AbortSignal.timeout(15000), headers: H })).json();
+      if (!tree.tree) throw new Error('tree gagal');
+      const TEXT_EXT = /\.(js|ts|jsx|tsx|py|md|json|txt|html|css|go|rs|java|yml|yaml|toml|sh|vue|rb|php|c|h|cpp|hpp)$/i;
+      const TEXT_NAME = /^(README|LICENSE|LICENCE|Makefile|Dockerfile|CHANGELOG|CONTRIBUTING|Gemfile|Rakefile|\.gitignore|\.env\.example)$/i;
+      const isText = (p) => TEXT_EXT.test(p) || TEXT_NAME.test(p.split('/').pop());
+      const SKIP = /(^|\/)(node_modules|\.git|dist|build|__pycache__|\.next|vendor|target)\//;
+      const files = tree.tree.filter((f) => f.type === 'blob' && isText(f.path) && !SKIP.test(f.path) && (f.size || 0) < 100000).slice(0, 100);
+      if (!files.length) { await reply(`Repo ${full}: tiada fail teks kecil untuk dipack.`); return true; }
+      let out = `# ${full} — dipack oleh Merlyn (repomix-lite)\n# ${files.length} fail, branch ${branch}\n`;
+      let got = 0;
+      for (const f of files) {
+        if (out.length > 200000) break;
+        try {
+          const r = await fetch(`https://raw.githubusercontent.com/${full}/${branch}/${f.path}`, { signal: AbortSignal.timeout(8000) });
+          if (!r.ok) continue;
+          out += `\n===== ${f.path} =====\n${await r.text()}\n`;
+          got++;
+        } catch {}
+      }
+      if (!got) { await reply(`Repo ${full}: gagal baca fail. Cuba lagi.`); return true; }
+      const fp = path.join(DATA, 'out', `repomix-${full.replace('/', '-')}.txt`);
+      fs.mkdirSync(path.join(DATA, 'out'), { recursive: true });
+      fs.writeFileSync(fp, out);
+      await sock.sendMessage(from, { document: fs.readFileSync(fp), fileName: `repomix-${full.replace('/', '-')}.txt`, mimetype: 'text/plain', caption: `Repo ${full} dipack: ${got} fail, ${(out.length / 1024).toFixed(0)} KB — bagi fail ni kat AI.` }, { quoted: msg });
+    } catch (e) { await reply(`Repomix gagal: ${String(e.message || e).slice(0, 100)}`); }
+    return true;
+  }
+  if (cmd === 'filter') {
+    const name = (args[0] || '').toLowerCase();
+    const FILTERS = { gray: 'hitam putih', blur: 'kabur', negate: 'negatif', flip: 'terbalik menegak', flop: 'terbalik melintang', rotate: 'putar 90°', sharpen: 'tajamkan' };
+    if (!FILTERS[name]) { await reply(`Guna: hantar gambar dengan caption .filter <nama>, atau reply gambar\nFilter: ${Object.keys(FILTERS).join(', ')}\nContoh: .filter gray`); return true; }
+    const buf = ctx.imageBuffer;
+    if (!buf) { await reply('Hantar gambar dengan caption .filter <nama>, atau reply gambar dengan .filter <nama>'); return true; }
+    try {
+      const sharp = require('sharp');
+      let s = sharp(buf);
+      if (name === 'gray') s = s.grayscale();
+      else if (name === 'blur') s = s.blur(8);
+      else if (name === 'negate') s = s.negate();
+      else if (name === 'flip') s = s.flip();
+      else if (name === 'flop') s = s.flop();
+      else if (name === 'rotate') s = s.rotate(90);
+      else if (name === 'sharpen') s = s.sharpen();
+      const out = await s.jpeg({ quality: 90 }).toBuffer();
+      await sock.sendMessage(from, { image: out, caption: `Filter ${name} (${FILTERS[name]}) siap!` }, { quoted: msg });
+    } catch (e) { await reply(`Filter gagal: ${e.message}`); }
     return true;
   }
   if (cmd === 'translate') {
@@ -419,17 +712,6 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
       const a = await X2.getAnime(rest);
       await reply(`🎌 ${a.title}${a.desc ? ` (${a.desc})` : ''}\n\n${a.extract}${a.url ? `\n\n${a.url}` : ''}`);
     } catch (e) { await reply(e.message || 'anime tak jumpa'); }
-    return true;
-  }
-  if (cmd === 'meme') {
-    try {
-      const m = await X2.getMeme();
-      if (/\.(jpg|jpeg|png)$/i.test(m.url)) {
-        await sock.sendMessage(from, { image: { url: m.url }, caption: m.title }, { quoted: msg });
-      } else {
-        await reply(`${m.title}\n${m.url}`);
-      }
-    } catch (e) { await reply(e.message || 'meme tak dapat, cuba lagi'); }
     return true;
   }
   if (cmd === 'wallpaper') {
@@ -569,14 +851,6 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
   }
 
   // ===== BATCH 4 =====
-  if (cmd === 'crypto') {
-    const sym = (args[0] || 'btc').toLowerCase();
-    try {
-      const c = await X2.getCrypto(sym);
-      await reply(`🪙 ${sym.toUpperCase()} (${c.id}):\nUSD $${c.usd?.toLocaleString('en-US')} • RM${c.myr?.toLocaleString('en-US')}\n24j: ${c.change24h?.toFixed(2)}%`);
-    } catch (e) { await reply(e.message || 'harga crypto tak dapat, cuba lagi'); }
-    return true;
-  }
   // .emas / .gold — XAUS spot (free, no key), fallback Standard Bullion
   if (cmd === 'emas' || cmd === 'gold') {
     try {
@@ -1471,4 +1745,4 @@ async function continueFeature(sock, from, msg, feat, text, ctx) {
   return false;
 }
 
-module.exports = { handleExtra, processQueue, bumpStats, scheduleReminder, scheduleAllReminders, getAfk, setAfk, clearAfk, getQuiz, setQuiz, clearQuiz, fiturPage, sendCatalog, catalogText, continueFeature, loadBeasiswa, beasiswaDetail, findBeasiswa };
+module.exports = { handleExtra, processQueue, bumpStats, scheduleReminder, scheduleAllReminders, scheduleAllMonitors, checkOneMonitor, getAfk, setAfk, clearAfk, getQuiz, setQuiz, clearQuiz, fiturPage, sendCatalog, catalogText, continueFeature, loadBeasiswa, beasiswaDetail, findBeasiswa };

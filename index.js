@@ -305,6 +305,8 @@ async function start() {
       } catch (e) { console.error('free-api gagal start:', e.message); }
       // Reminder yang tersimpan: jadualkan semula lepas restart
       try { X.scheduleAllReminders(sock); } catch {}
+      // Monitor site yang tersimpan (.monitor): check tiap 30 minit
+      try { X.scheduleAllMonitors(sock); } catch {}
     }
     if (connection === 'close') {
       const shouldReconnect =
