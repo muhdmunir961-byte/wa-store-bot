@@ -870,8 +870,15 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
         if (!gj[0]) { await reply(`Lokasi "${q}" tak jumpa. Cuba nama lain / lebih spesifik.`); return true; }
         lat = parseFloat(gj[0].lat); lon = parseFloat(gj[0].lon); label = gj[0].display_name.split(',').slice(0, 2).join(',');
       }
-      const r = await fetch(`https://api.adsb.lol/v2/point/${lat}/${lon}/100`, { headers: { 'User-Agent': 'MerlynBot-langit/1.0' }, signal: AbortSignal.timeout(15000) });
-      if (!r.ok) throw new Error('adsb.lol ' + r.status);
+      const r = await (async () => { // retry sekali (3s) — adsb.lol / proxy VM ni kadang fail sekejap
+        let last;
+        for (let i = 0; i < 2; i++) {
+          try { const rr = await fetch(`https://api.adsb.lol/v2/point/${lat}/${lon}/100`, { headers: { 'User-Agent': 'MerlynBot-langit/1.0' }, signal: AbortSignal.timeout(15000) }); if (rr.ok) return rr; last = new Error('HTTP ' + rr.status); }
+          catch (e) { last = e; }
+          if (i === 0) await new Promise((res) => setTimeout(res, 3000));
+        }
+        throw last;
+      })();
       const j = await r.json();
       const ac = (j.ac || []).filter((a) => typeof a.lat === 'number' && typeof a.lon === 'number');
       if (!ac.length) { await reply(`Tiada kapal terbang dalam radius 100 batu nautika dari ${label} sekarang.`); return true; }
@@ -924,7 +931,7 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
       } else {
         await reply(listTxt);
       }
-    } catch (e) { await reply('Langit gagal — cuba lagi.'); }
+    } catch (e) { await reply(`Langit gagal (${String(e.message || e).slice(0, 80)}) — cuba lagi.`); }
     return true;
   }
   // ---------- .cctv: CCTV live lebuhraya Malaysia (LLM) ----------
