@@ -849,14 +849,27 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
   // api.nasa.gov BLOCK dari VM ni (upstream connect error, 3x). Website
   // science.nasa.gov/apod/ hidup (200) — parse hero: h2.display-48 (tajuk),
   // .media-detail-hero__description (Explanation), meta table Date, img[src*=cds/apod].
+  // FLEXIBLE: .nasa [YYYY-MM-DD] — archive lama via apod.nasa.gov/apod/apYYMMDD.html
+  // (redirect ke science.nasa.gov/image-article/apod-YYYY-month-DD-slug/, tajuk dalam <h1>).
   if (cmd === 'nasa') {
+    let pageUrl = 'https://science.nasa.gov/apod/';
+    const a = (args[0] || '').trim();
+    if (a) {
+      const m = a.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) { await reply('Guna: .nasa [YYYY-MM-DD]\nContoh: .nasa 2024-12-08\nAPOD mula 1995-06-16.'); return true; }
+      const [, y, mo, d] = m;
+      const dt = new Date(`${y}-${mo}-${d}T00:00:00Z`);
+      if (isNaN(dt.getTime()) || dt < new Date('1995-06-16T00:00:00Z') || dt > new Date()) { await reply('Tarikh tak valid. APOD ada dari 1995-06-16 sampai hari ni.'); return true; }
+      pageUrl = `https://apod.nasa.gov/apod/ap${y.slice(2)}${mo}${d}.html`;
+    }
     try {
-      const r = await fetch('https://science.nasa.gov/apod/', { headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36' }, signal: AbortSignal.timeout(15000) });
+      const r = await fetch(pageUrl, { headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36' }, signal: AbortSignal.timeout(15000) });
       if (!r.ok) throw new Error('NASA ' + r.status);
       const html = await r.text();
       const cheerio = require('cheerio');
       const $ = cheerio.load(html);
-      const title = $('h2.display-48').first().text().trim();
+      const isArchive = pageUrl.includes('apod.nasa.gov');
+      const title = isArchive ? $('h1').first().text().trim() : $('h2.display-48').first().text().trim();
       let expl = $('.media-detail-hero__description').first().text().replace(/\s+/g, ' ').trim();
       expl = expl.replace(/^Explanation:\s*/i, '');
       const tomIdx = expl.indexOf('Tomorrow:');
