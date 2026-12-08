@@ -845,6 +845,141 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     } catch (e) { await reply('Inbox gagal — provider sibuk. Cuba lagi.'); }
     return true;
   }
+  // ---------- batch 2: .ip .konvert .waktu .kira .wiki .saham .sentimen .json .uuid .dadu .coin ----------
+  // Semua API disemak hidup 2026-12-08: ip-api.com, exchangerate-api.com,
+  // Wikipedia REST, Yahoo Finance chart, alternative.me F&G. .waktu guna Intl
+  // tempatan (timeapi.io block Node fetch dari VM ni). .kira/.json/.uuid/.dadu/.coin local.
+  if (cmd === 'ip') {
+    const target = (args[0] || '').trim();
+    if (!target) { await reply('Cara guna: .ip <domain atau IP>\nContoh: .ip kyuurzy.com'); return true; }
+    try {
+      let ip = target;
+      if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(target)) {
+        const dr = await fetch(`https://dns.google/resolve?name=${encodeURIComponent(target)}&type=A`, { signal: AbortSignal.timeout(10000) });
+        const dj = await dr.json();
+        const a = (dj.Answer || []).find((x) => x.type === 1);
+        if (!a) { await reply(`Domain ${target} tak dapat resolve ke IP.`); return true; }
+        ip = a.data;
+      }
+      const r = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,country,city,isp,org,as,query`, { signal: AbortSignal.timeout(10000) });
+      const j = await r.json();
+      if (j.status !== 'success') { await reply(`IP ${ip} tak dapat info.`); return true; }
+      await reply(`IP: ${j.query}\nNegara: ${j.country}${j.city ? `, ${j.city}` : ''}\nISP: ${j.isp}\nOrg: ${j.org || '-'}${j.as ? `\n${j.as}` : ''}`);
+    } catch (e) { await reply('IP info gagal — cuba lagi.'); }
+    return true;
+  }
+  if (cmd === 'konvert') {
+    const amt = parseFloat(args[0]);
+    const fromC = (args[1] || 'USD').toUpperCase();
+    const toC = (args[2] || 'MYR').toUpperCase();
+    if (!amt || !/^[A-Z]{3}$/.test(fromC) || !/^[A-Z]{3}$/.test(toC)) { await reply('Cara guna: .konvert <nilai> <dari> <ke>\nContoh: .konvert 100 USD MYR'); return true; }
+    try {
+      const r = await fetch(`https://api.exchangerate-api.com/v4/latest/${fromC}`, { signal: AbortSignal.timeout(10000) });
+      const j = await r.json();
+      const rate = j.rates && j.rates[toC];
+      if (!rate) { await reply(`Mata wang ${toC} tak jumpa. Cuba USD, MYR, IDR, SGD, EUR, GBP.`); return true; }
+      await reply(`${amt} ${fromC} = ${(amt * rate).toLocaleString('en-US', { maximumFractionDigits: 2 })} ${toC}\nKadar: 1 ${fromC} = ${rate} ${toC}`);
+    } catch (e) { await reply('Konvert gagal — cuba lagi.'); }
+    return true;
+  }
+  if (cmd === 'waktu') {
+    const TZ_MAP = { kl: 'Asia/Kuala_Lumpur', 'kuala lumpur': 'Asia/Kuala_Lumpur', jakarta: 'Asia/Jakarta', singapura: 'Asia/Singapore', singapore: 'Asia/Singapore', tokyo: 'Asia/Tokyo', london: 'Europe/London', 'new york': 'America/New_York', newyork: 'America/New_York', dubai: 'Asia/Dubai', paris: 'Europe/Paris', berlin: 'Europe/Berlin', 'hong kong': 'Asia/Hong_Kong', hongkong: 'Asia/Hong_Kong', seoul: 'Asia/Seoul', shanghai: 'Asia/Shanghai', mumbai: 'Asia/Kolkata', sydney: 'Australia/Sydney', 'los angeles': 'America/Los_Angeles', chicago: 'America/Chicago', bangkok: 'Asia/Bangkok', manila: 'Asia/Manila', taipei: 'Asia/Taipei' };
+    const q = rest.toLowerCase().trim();
+    const tz = !q ? 'Asia/Kuala_Lumpur' : (TZ_MAP[q] || (q.includes('/') ? q : null));
+    if (!tz) { await reply(`Bandar "${rest}" tak kenal. Cuba: KL, Jakarta, Singapura, Tokyo, London, New York, Dubai, Sydney.`); return true; }
+    try {
+      const now = new Date();
+      const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: tz, weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false });
+      const parts = fmt.formatToParts(now);
+      const get = (t) => (parts.find((p) => p.type === t) || {}).value;
+      await reply(`🕐 ${tz}\n${get('weekday')}, ${get('day')}/${get('month')}/${get('year')} ${get('hour')}:${get('minute')}`);
+    } catch (e) { await reply('Bandar/zon tak sah. Cuba: tokyo, london, new york.'); }
+    return true;
+  }
+  if (cmd === 'kira') {
+    const expr = rest.trim();
+    if (!expr || !/^[0-9+\-*/().^ %]+$/.test(expr) || expr.length > 200) { await reply('Cara guna: .kira <kiraan>\nContoh: .kira 100*1.5+20'); return true; }
+    try {
+      const e = expr.replace(/%/g, '/100');
+      let i = 0; const s = e;
+      const skip = () => { while (s[i] === ' ') i++; };
+      const num = () => { skip(); const st = i; if (s[i] === '-') i++; while (/[0-9.]/.test(s[i] || '')) i++; const v = parseFloat(s.slice(st, i)); if (Number.isNaN(v)) throw new Error('nombor'); return v; };
+      const prim = () => { skip(); if (s[i] === '(') { i++; const v = add(); skip(); if (s[i] !== ')') throw new Error('kurung'); i++; return v; } if (s[i] === '-') { i++; return -prim(); } return num(); };
+      const pw = () => { let v = prim(); skip(); while (s[i] === '^') { i++; v = Math.pow(v, prim()); skip(); } return v; };
+      const mul = () => { let v = pw(); skip(); while (s[i] === '*' || s[i] === '/') { const op = s[i++]; const r = pw(); v = op === '*' ? v * r : v / r; skip(); } return v; };
+      const add = () => { let v = mul(); skip(); while (s[i] === '+' || s[i] === '-') { const op = s[i++]; const r = mul(); v = op === '+' ? v + r : v - r; skip(); } return v; };
+      const v = add(); skip(); if (i < s.length) throw new Error('aksara tak sah');
+      if (!Number.isFinite(v)) throw new Error('tak terhingga');
+      await reply(`${expr} = ${Math.round(v * 10000) / 10000}`);
+    } catch (err) { await reply('Kiraan tak sah. Guna nombor dan + - * / ( ) ^ % saja.'); }
+    return true;
+  }
+  if (cmd === 'wiki') {
+    const q = rest.trim();
+    if (!q) { await reply('Cara guna: .wiki <tajuk>\nContoh: .wiki Kuala Lumpur'); return true; }
+    try {
+      let j = null;
+      for (const lang of ['en', 'id']) {
+        const r = await fetch(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(10000) });
+        if (r.ok) { j = await r.json(); break; }
+      }
+      if (!j || !j.extract) { await reply(`"${q}" tak jumpa di Wikipedia.`); return true; }
+      const text = String(j.extract || '').slice(0, 600);
+      await reply(`📖 ${j.title}\n\n${text}${j.content_urls && j.content_urls.desktop ? `\n\n${j.content_urls.desktop.page}` : ''}`);
+    } catch (e) { await reply('Wiki gagal — cuba lagi.'); }
+    return true;
+  }
+  if (cmd === 'saham') {
+    const sym = (args[0] || '').toUpperCase().replace(/[^A-Z0-9.]/g, '');
+    if (!sym) { await reply('Cara guna: .saham <simbol>\nContoh: .saham AAPL, .saham TSLA, .saham NVDA'); return true; }
+    try {
+      const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?range=1d&interval=1d`, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(12000) });
+      const j = await r.json();
+      const meta = j.chart && j.chart.result && j.chart.result[0] && j.chart.result[0].meta;
+      if (!meta || !meta.regularMarketPrice) { await reply(`Simbol ${sym} tak jumpa.`); return true; }
+      const price = meta.regularMarketPrice, prev = meta.chartPreviousClose || meta.previousClose;
+      const chg = prev ? ((price - prev) / prev * 100) : null;
+      await reply(`📈 ${meta.symbol} (${meta.exchangeName || meta.fullExchangeName || ''})\nHarga: ${price} ${meta.currency}${chg !== null ? `\nPerubahan: ${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%` : ''}${prev ? `\nTutup semalam: ${prev}` : ''}`);
+    } catch (e) { await reply('Saham gagal — cuba lagi.'); }
+    return true;
+  }
+  if (cmd === 'sentimen') {
+    try {
+      const r = await fetch('https://api.alternative.me/fng/?limit=2', { signal: AbortSignal.timeout(10000) });
+      const j = await r.json();
+      const d = (j.data || [])[0], y = (j.data || [])[1];
+      if (!d) throw new Error('gagal');
+      await reply(`😨 Crypto Fear & Greed: ${d.value} — ${d.value_classification}${y ? `\nSemalam: ${y.value} (${y.value_classification})` : ''}`);
+    } catch (e) { await reply('Sentimen gagal — cuba lagi.'); }
+    return true;
+  }
+  if (cmd === 'json') {
+    const input = rest.trim();
+    if (!input) { await reply('Cara guna: .json <json>\nContoh: .json {"a":1}'); return true; }
+    if (input.length > 2000) { await reply('JSON terlalu panjang (max 2000 aksara).'); return true; }
+    try {
+      const obj = JSON.parse(input);
+      await reply('```\n' + JSON.stringify(obj, null, 2).slice(0, 1500) + '\n```');
+    } catch (e) { await reply(`JSON tak sah: ${e.message}`); }
+    return true;
+  }
+  if (cmd === 'uuid') {
+    const n = Math.min(Math.max(parseInt(args[0], 10) || 1, 1), 10);
+    const list = Array.from({ length: n }, () => require('crypto').randomUUID());
+    await reply(list.join('\n'));
+    return true;
+  }
+  if (cmd === 'dadu') {
+    const n = Math.min(Math.max(parseInt(args[0], 10) || 1, 1), 5);
+    const rolls = Array.from({ length: n }, () => 1 + Math.floor(Math.random() * 6));
+    const total = rolls.reduce((a, b) => a + b, 0);
+    await reply(`🎲 ${rolls.join(' + ')}${n > 1 ? ` = ${total}` : ''}`);
+    return true;
+  }
+  if (cmd === 'coin') {
+    await reply(Math.random() < 0.5 ? '🪙 Kepala' : '🪙 Ekor');
+    return true;
+  }
   if (cmd === 'translate') {
     let fromLang = null, text = rest;
     const first = (args[0] || '').toLowerCase();
