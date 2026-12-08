@@ -845,6 +845,49 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     } catch (e) { await reply('Inbox gagal — provider sibuk. Cuba lagi.'); }
     return true;
   }
+  // ---------- .cctv: CCTV live lebuhraya Malaysia (LLM) ----------
+  // API LLM: GET index.php/awam/get_data_ajax?highway=<KOD> -> JSON ada BOM
+  // (strip \uFEFF sebelum parse). Data: location_name, date_modified,
+  // image_url signed (expires) — fetch terus, jangan cache URL.
+  if (cmd === 'cctv') {
+    const HW = { NKV: 'NKVE', PLS: 'PLUS Utara', SPL: 'PLUS Selatan', LINK2: 'LINK2', ELT: 'ELITE', KSS: 'KESAS', CKH: 'GRANDSAGA', KLK: 'KLK', LPT: 'LPT1', ECE2: 'LPT2', BES: 'BESRAYA', NPE: 'NPE', LDP: 'LDP', AKL: 'AKLEH', KSA: 'LKSA', LLB: 'BUTTERWORTH', SLK: 'SILK', SUKE: 'SUKE', KLP: 'MEX', LKS: 'LEKAS', SDE: 'SDE', SRT: 'SPRINT', LTR: 'LATAR', SKV: 'SKVE', EKVE: 'EKVE', JKSB: 'JSAHMS', NNKSB: 'NNKSB', DASH: 'DASH', WCE: 'WCE', DUKE: 'DUKE', PNB: 'PNB', GCE: 'GCE', SMT: 'SMART', SPE: 'SPE' };
+    const ALIAS = { nkve: 'NKV', plus: 'PLS', 'plus utara': 'PLS', 'plus selatan': 'SPL', elite: 'ELT', kesas: 'KSS', grandsaga: 'CKH', klk: 'KLK', lpt1: 'LPT', lpt: 'LPT', lpt2: 'ECE2', besraya: 'BES', bes: 'BES', npe: 'NPE', ldp: 'LDP', akleh: 'AKL', lksa: 'KSA', butterworth: 'LLB', silk: 'SLK', suke: 'SUKE', mex: 'KLP', lekas: 'LKS', sde: 'SDE', sprint: 'SRT', latar: 'LTR', skve: 'SKV', ekve: 'EKVE', jsahms: 'JKSB', nnksb: 'NNKSB', dash: 'DASH', wce: 'WCE', duke: 'DUKE', pnb: 'PNB', gce: 'GCE', smart: 'SMT', spe: 'SPE' };
+    const POP = ['NKV', 'PLS', 'SPL', 'ELT', 'KSS', 'CKH', 'KLK', 'LPT', 'ECE2', 'LINK2', 'LDP', 'AKL'];
+    const listTxt = (codes) => codes.map((c) => `${c} — ${HW[c]}`).join('\n');
+    if (!args.length) {
+      await reply(`📹 CCTV Lebuhraya (LLM)\nGuna: .cctv <lebuhraya> [nombor]\nContoh: .cctv NKVE 1\n\nPopular:\n${listTxt(POP)}\n\n.cctv senarai = semua 34 lebuhraya.`);
+      return true;
+    }
+    if (args[0].toLowerCase() === 'senarai') {
+      await reply(`📹 Semua lebuhraya (${Object.keys(HW).length}):\n${listTxt(Object.keys(HW))}\n\nGuna: .cctv <kod> [nombor]`);
+      return true;
+    }
+    const key = args.join(' ').toLowerCase().replace(/\s+\d+$/, '');
+    const code = ALIAS[key] || (HW[args[0].toUpperCase()] ? args[0].toUpperCase() : null);
+    if (!code) { await reply(`Lebuhraya "${args[0]}" tak jumpa.\n\nPopular:\n${listTxt(POP)}\n\n.cctv senarai = semua 34.`); return true; }
+    const numArg = args[args.length - 1];
+    const pick = /^\d+$/.test(numArg) ? parseInt(numArg, 10) : 0;
+    try {
+      const r = await fetch(`https://www.llm.gov.my/index.php/awam/get_data_ajax?highway=${code}`, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(15000) });
+      if (!r.ok) throw new Error('LLM ' + r.status);
+      const j = JSON.parse((await r.text()).replace(/^\uFEFF/, ''));
+      if (j.status !== 'success' || !j.data || !j.data.length) { await reply(`Tiada kamera live untuk ${HW[code]} sekarang.`); return true; }
+      const cams = j.data;
+      if (!pick) {
+        const lines = cams.map((c, i) => `${i + 1}. ${c.location_name}`).join('\n');
+        await reply(`📹 ${HW[code]} — ${cams.length} kamera live:\n${lines}\n\nGuna: .cctv ${code} <nombor>`);
+        return true;
+      }
+      const cam = cams[pick - 1];
+      if (!cam) { await reply(`Nombor tak valid. ${HW[code]} ada ${cams.length} kamera (1-${cams.length}).`); return true; }
+      const imgUrl = cam.image_url || cam.url;
+      const ir = await fetch(imgUrl, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(20000) });
+      if (!ir.ok) throw new Error('gambar ' + ir.status);
+      const buf = Buffer.from(await ir.arrayBuffer());
+      await sock.sendMessage(from, { image: buf, caption: `📹 ${cam.location_name}\n${cam.date_modified || ''} • ${HW[code]}` }, { quoted: msg });
+    } catch (e) { await reply('CCTV gagal — cuba lagi.'); }
+    return true;
+  }
   // ---------- .peta: peta satelit god view (top-down) ----------
   // Geocode Nominatim (free, no key) + tile satelit Esri World Imagery
   // (free, no key), cantum 3x3 tile dengan sharp. 3D condong macam
