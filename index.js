@@ -34,6 +34,11 @@ const customAi = require('./custom-ai');
 const LM = require('./lang-memory'); // bahasa + both memory + reply-to-AI tracking
 const SESS = require('./sessions'); // sesi per person — taip nombor/nama saja pun sambung sesi
 const MUSE_BRIDGE = process.env.MUSE_BRIDGE !== 'false'; // default ON: .ai dijawab Muse (merlyn) via queue bridge
+// Anti-crash: Baileys 6.x lempar unhandledRejection bila server WA balas 500
+// masa retry-request (assertSessions) — log saja, jangan bunuh proses.
+process.on('unhandledRejection', (err) => {
+  console.error('⚠️ unhandledRejection (bot terus jalan):', err && err.message ? err.message : err);
+});
 // Foto terakhir setiap grup — untuk .ai baca foto tadi (foto dihantar dulu, .ai kemudian)
 const lastImage = new Map(); // jid -> { buffer, mime, at }
 
