@@ -88,6 +88,7 @@ const REAL = [
   ['pilih', 'Fun', '.pilih <a> | <b> | <c>', '.pilih makan | tidur | main', 'Bot pilihkan satu dari pilihan kau.'],
   ['sticker', 'Fun', '.sticker', '.sticker', 'Hantar gambar dengan caption .sticker (atau reply gambar) — jadi sticker WA.'],
   ['hd', 'Tools', '.hd [2|3|4]', '.hd', 'Besarkan gambar jadi HD (2x/3x/4x upscale + sharpen) — hantar gambar dengan caption .hd atau reply gambar.'],
+  ['unsend', 'Tools', '.unsend', '.unsend', 'Owner: padam mesej bot (delete for everyone) — reply mesej bot + .unsend, atau .unsend saja untuk mesej terakhir bot.'],
   ['loadtest', 'Tools', '.loadtest <url> [jumlah] [serentak]', '.loadtest https://example.com 50 5', 'Load test website (max 100 req, 10 serentak) — req/s, latency, success rate. Test site sendiri saja. Alias: .stresstest'],
   ['cekweb', 'Tools', '.cekweb <url>', '.cekweb https://kyuurzy.com', 'Cek site hidup ke tak, masa respon, server + SSL expiry.'],
   ['ss', 'Tools', '.ss <url>', '.ss https://kyuurzy.com', 'Screenshot website — gambar terus masuk grup (thum.io, free).'],

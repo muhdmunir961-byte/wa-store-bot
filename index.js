@@ -21,6 +21,7 @@ const digiflazz = require('./digiflazz');
 const tpl = require('./templates');
 const groups = require('./groups');
 const { askVision } = require('./vision');
+const { resolveAiPhoto } = require('./quoted-image'); // reply-to-photo: .ai reply ke gambar quoted
 const payment = require('./payment');
 const museBridge = require('./muse-bridge');
 const playMod = require('./play');
@@ -267,6 +268,19 @@ async function start() {
     generateHighQualityLinkPreview: true,
   });
 
+  // Track mesej terakhir bot per grup (untuk .unsend). Bungkus sendMessage
+  // sekali saja di sini — semua hantaran bot lalu sini. Mesej delete sendiri
+  // tak direkod, supaya .unsend kedua tak cuba padam mesej delete tu.
+  const lastBotMsg = new Map();
+  const _sendMessage = sock.sendMessage.bind(sock);
+  sock.sendMessage = async (...a) => {
+    const sent = await _sendMessage(...a);
+    try {
+      if (sent?.key?.remoteJid && !a[1]?.delete) lastBotMsg.set(sent.key.remoteJid, sent.key);
+    } catch {}
+    return sent;
+  };
+
   sock.ev.on('creds.update', saveCreds);
 
   // Pairing code (untuk hosting / Coolify — QR dalam log susah nak scan).
@@ -496,6 +510,33 @@ async function start() {
         return;
       }
 
+      // ---- .unsend : padam mesej bot (delete for everyone) ----
+      // Reply mesej bot + .unsend = padam mesej tu. Taip .unsend saja =
+      // padam mesej terakhir bot dalam grup ni. Owner saja. Bot hanya
+      // boleh padam mesej dia sendiri (limit WhatsApp).
+      if (cmd === 'unsend') {
+        if (!isOwner) { await reply('Owner saja boleh .unsend'); return; }
+        let target = null;
+        const qId = ctxInfo.stanzaId;
+        if (qId) {
+          const qPart = String(ctxInfo.participant || '');
+          const botDigits = normDigits(sock.user?.id || '');
+          if (qPart && normDigits(qPart) !== botDigits) {
+            await reply('Itu bukan mesej bot — bot hanya boleh unsend mesej dia sendiri. Reply mesej bot, atau taip .unsend saja untuk mesej bot terakhir.');
+            return;
+          }
+          target = { remoteJid: from, fromMe: true, id: qId, participant: sock.user?.id || '' };
+        } else {
+          target = lastBotMsg.get(from);
+          if (!target) { await reply('Tak ada mesej bot terakhir yang direkod. Reply mesej bot dengan .unsend.'); return; }
+        }
+        try {
+          await sock.sendMessage(from, { delete: target });
+          lastBotMsg.delete(from);
+        } catch (e) { await reply(`Gagal unsend: ${e.message}`); }
+        return;
+      }
+
       // ---- .play / .yt : lagu penuh main terus dalam WA (audio Opus) ----
       // RISIKO ToS: download audio YouTube boleh langgar ToS YouTube.
       // Munn terima risiko ni (2026-12-07). Bot ingatkan user setiap kali.
@@ -696,18 +737,27 @@ async function start() {
             return;
           }
         }
-        // ---- Vision: foto dalam mesej yang sama, atau foto tadi ----
+        // ---- Vision: foto dalam mesej yang sama, foto yang di-reply, atau foto tadi ----
+        // Reply-to-photo: ".ai rate jokes ni" reply ke foto orang lain — download
+        // gambar quoted tu, layan macam caption foto biasa. Soalan .ai tu sendiri
+        // kekal sebagai prompt vision.
         const cached = lastImage.get(from);
-        const wantsPhoto = /foto|gambar|baca ni|baca foto|foto ni|foto tadi|gambar ni/i.test(question);
-        if (imageMsg || (cached && wantsPhoto && Date.now() - cached.at < 10 * 60 * 1000)) {
+        let photo = null;
+        try {
+          photo = await resolveAiPhoto({ msg, imageMsg, quotedMessage: ctxInfo.quotedMessage, ctxInfo, from, cached, question, downloadMediaMessage });
+        } catch (e) {
+          if (e && e.code === 'QUOTED_EXPIRED') {
+            await reply('Foto yang di-reply tu dah tak boleh download (mesej lama / media dah expired).\nHantar semula foto tu dengan caption .ai <soalan> — atau hantar foto dulu, lepas tu .ai baca foto tadi.');
+            return;
+          }
+          await reply(`baca foto gagal: ${e.message}`);
+          return;
+        }
+        if (photo) {
           try {
-            let buf = cached?.buffer; let mime = cached?.mime || 'image/jpeg';
-            if (imageMsg) {
-              buf = await downloadMediaMessage(msg, 'buffer', {}, { logger: pino({ level: 'silent' }) });
-              mime = imageMsg.mimetype || 'image/jpeg';
-              lastImage.set(from, { buffer: buf, mime, at: Date.now() });
-            }
+            const buf = photo.buffer; const mime = photo.mime || 'image/jpeg';
             if (!buf || buf.length > 5 * 1024 * 1024) { await reply('Foto terlalu besar / gagal download. Cuba foto bawah 5MB.'); return; }
+            lastImage.set(from, { buffer: buf, mime, at: Date.now() });
             await reply('baca foto sekejap...');
             const v = await askVision(buf, mime, question);
             const sentV = await reply(v.text);
