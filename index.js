@@ -351,6 +351,22 @@ async function start() {
       || ownerLids.includes(normDigits(sender)) || ownerLids.includes(normDigits(senderAlt));
     const isGroup = from.endsWith('@g.us');
     // NO DM: bot hanya layan grup. DM di-ignore senyap, tak reply.
+    // DM khas: Darren saja (LID dari vCard Munn, 2026-12-09) — forward ke Muse
+    // bridge supaya 1-1 interaktif; DM orang lain masih ignore senyap.
+    const DARREN_LID = '140763962855664@lid';
+    if (!isGroup && from === DARREN_LID) {
+      try {
+        if (!MUSE_BRIDGE) { await sock.sendMessage(from, { text: 'merlyn tak aktif buat masa ni.' }, { quoted: msg }); return; }
+        const innerDm = msg.message.viewOnceMessageV2?.message || msg.message.viewOnceMessage?.message || msg.message;
+        const dmText = innerDm.conversation || innerDm.extendedTextMessage?.text || innerDm.imageMessage?.caption || innerDm.videoMessage?.caption || '';
+        if (!String(dmText).trim()) return;
+        const qid = await museBridge.enqueue(String(dmText).trim(), from, from);
+        const ans = await museBridge.waitForAnswer(qid, 120000);
+        if (ans) { await deliverBridgeAnswer(sock, from, msg, ans); return; }
+        await sock.sendMessage(from, { text: 'merlyn lambat sikit, cuba lagi sekejap.' }, { quoted: msg });
+      } catch (e) { console.error('DM Darren error:', e.message); }
+      return;
+    }
     if (!isGroup) return;
     // LID resolve: sender @lid -> cari nombor phone sebenar dalam groupMetadata
     // participants ada {id: '6014...@s.whatsapp.net', lid: '2255...@lid'}
