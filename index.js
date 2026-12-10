@@ -20,8 +20,9 @@ const { searchGoogle, searchNews, formatResults } = require('./serpapi');
 const digiflazz = require('./digiflazz');
 const tpl = require('./templates');
 const groups = require('./groups');
-const { askVision } = require('./vision');
+const { askVision, askVisionMulti } = require('./vision');
 const { resolveAiPhoto } = require('./quoted-image'); // reply-to-photo: .ai reply ke gambar quoted
+const { resolveAiVideo } = require('./quoted-video'); // baca video: .ai caption/reply video -> 4 frame ke vision
 const payment = require('./payment');
 const museBridge = require('./muse-bridge');
 const playMod = require('./play');
@@ -379,6 +380,7 @@ async function start() {
     }
     const inner = msg.message.viewOnceMessageV2?.message || msg.message.viewOnceMessage?.message || msg.message;
     const imageMsg = inner.imageMessage;
+    const videoMsg = inner.videoMessage;
     let text =
       inner.conversation ||
       inner.extendedTextMessage?.text ||
@@ -726,7 +728,7 @@ async function start() {
         const question = args.join(' ').trim();
         if (!question) {
           await reply(
-            `Guna: ${config.prefix}ai <soalan>\nContoh:\n${config.prefix}ai apa itu scraping?\n${config.prefix}ai berapa harga di https://example.com/produk/123 ?\nFoto: hantar foto dengan caption ${config.prefix}ai baca foto ni`
+            `Guna: ${config.prefix}ai <soalan>\nContoh:\n${config.prefix}ai apa itu scraping?\n${config.prefix}ai berapa harga di https://example.com/produk/123 ?\nFoto: hantar foto dengan caption ${config.prefix}ai baca foto ni\nVideo: hantar video dengan caption ${config.prefix}ai <soalan> — atau reply video dengan ${config.prefix}ai <soalan> (max 50MB / 5 minit, bot baca 4 frame)`
           );
           return;
         }
@@ -785,6 +787,38 @@ async function start() {
             try { if (sentV && sentV.key && sentV.key.id) LM.trackAiReply(sentV.key.id, question, v.text); LM.recordAiExchange(from, sender, question, v.text); } catch {}
             return;
           } catch (e) { await reply(`baca foto gagal: ${e.message}`); return; }
+        }
+        // ---- Vision video: video caption .ai, atau reply video dengan .ai ----
+        // Bot tak "tonton" video penuh — download, ambil 4 frame (mula, 1/3,
+        // 2/3, hujung), vision baca 4 frame sekali. Caps 50MB / 5 minit.
+        // Prioriti foto dulu (atas): mesej WA tak boleh ada foto + video sekali.
+        {
+          let video = null;
+          try {
+            video = await resolveAiVideo({ msg, videoMsg, quotedMessage: ctxInfo.quotedMessage, ctxInfo, from, downloadMediaMessage });
+          } catch (e) {
+            if (e && e.code === 'QUOTED_EXPIRED') {
+              await reply('Video yang di-reply tu dah tak boleh download (mesej lama / media dah expired).\nHantar semula video tu dengan caption .ai <soalan> — max 50MB / 5 minit.');
+              return;
+            }
+            if (e && (e.code === 'VIDEO_TOO_BIG' || e.code === 'VIDEO_TOO_LONG')) {
+              await reply(`${e.message}\nCuba video bawah 50MB dan bawah 5 minit — atau potong bahagian penting je.`);
+              return;
+            }
+            await reply(`baca video gagal: ${e.message}`);
+            return;
+          }
+          if (video) {
+            try {
+              const times = video.frames.map((f) => `${f.at}s`).join(', ');
+              await reply(`baca video sekejap... (${Math.round(video.duration)}s, 4 frame)`);
+              const prompt = `Ini 4 frame dari sebuah video berdurasi ${Math.round(video.duration)} saat (frame pada ${times}). Jawab soalan ini tentang isi video tersebut, dalam bahasa yang sama dengan soalan, ringkas:\n${question}`;
+              const v = await askVisionMulti(video.frames, prompt);
+              const sentV = await reply(v.text);
+              try { if (sentV && sentV.key && sentV.key.id) LM.trackAiReply(sentV.key.id, question, v.text); LM.recordAiExchange(from, sender, question, v.text); } catch {}
+              return;
+            } catch (e) { await reply(`baca video gagal: ${e.message}`); return; }
+          }
         }
         // ---- .ai nak lagu: AI hantar PANEL ada lagu + video terus, tanpa .panel/.play ----
         // Flow Munn (2026-12-07): ".ai nak lagu oliviarodrigo" -> bot hantar
@@ -1030,6 +1064,15 @@ if (!global.__autoupdateTimer) {
       });
     } catch {}
   }, 30 * 60 * 1000);
+}
+
+// Heartbeat (auto-reconnect watchdog): tulis timestamp setiap 60s ke data/heartbeat.json
+// supaya watchdog cron boleh bezakan "bot hidup di instance lain" vs "bot betul-betul mati".
+// data/ di-gitignore, takkan ter-push.
+if (!global.__heartbeatTimer) {
+  global.__heartbeatTimer = setInterval(() => {
+    try { fs.writeFileSync(path.join(__dirname, 'data', 'heartbeat.json'), JSON.stringify({ ts: Date.now() })); } catch {}
+  }, 60 * 1000);
 }
 
 start();
