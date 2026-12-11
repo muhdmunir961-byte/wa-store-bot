@@ -5,6 +5,7 @@
 // Endpoints:
 //   GET  /health                         -> {ok:true} (public)
 //   POST /send        {target, message}  -> hantar teks
+//   POST /send-buttons {target, message, buttons?, footer?} -> teks + butang quick-reply
 //   POST /send-media  {target, url|filePath, caption, type} -> hantar media
 //   GET  /templates                      -> senarai template Meyrn
 //   POST /template    {target, name, args} -> render template + hantar
@@ -14,7 +15,7 @@
 // (standalone tak ada sock — /send akan error 'send belum init', itu expected.)
 require('dotenv').config();
 const http = require('http');
-const { initSend, kirim, kirimMedia } = require('./send');
+const { initSend, kirim, kirimMedia, kirimButang } = require('./send');
 const cfg = require('./free-api-config');
 const T = require('./templates');
 
@@ -79,6 +80,11 @@ function createServer() {
       if (url.pathname === '/send') {
         if (!b.target || !b.message) return sendJson(res, 400, { ok: false, error: 'perlukan target + message' });
         await kirim(b.target, b.message);
+        return sendJson(res, 200, { ok: true });
+      }
+      if (url.pathname === '/send-buttons') {
+        if (!b.target || !b.message) return sendJson(res, 400, { ok: false, error: 'perlukan target + message' });
+        await kirimButang(b.target, b.message, b.buttons, b.footer);
         return sendJson(res, 200, { ok: true });
       }
       if (url.pathname === '/send-media') {

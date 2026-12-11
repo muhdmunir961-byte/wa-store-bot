@@ -101,4 +101,15 @@ async function kirimViaApi(target, pesan) {
   return d;
 }
 
-module.exports = { initSend, kirim, kirimMedia, tanyaAI, kirimViaApi };
+// Hantar teks + butang quick-reply (Start chatting dll) — buttons.js.
+async function kirimButang(target, text, buttons, footer) {
+  if (!text || !String(text).trim()) throw new Error('text kosong');
+  const B = require('./buttons');
+  return B.sendQuickReply(getSock(), checkTarget(target), {
+    text: String(text),
+    footer,
+    buttons: buttons && buttons.length ? buttons : B.MENU_BUTTONS,
+  });
+}
+
+module.exports = { initSend, kirim, kirimMedia, kirimButang, tanyaAI, kirimViaApi };
