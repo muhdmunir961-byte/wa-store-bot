@@ -485,7 +485,8 @@ async function start() {
         }
       } catch (e) { console.error('DM log error:', e.message); }
     }
-    if (!isGroup) return;
+    // DM owner: layan macam grup (demo/test command dalam PM bot).
+    if (!isGroup && !isOwner) return;
     // LID resolve: sender @lid -> cari nombor phone sebenar dalam groupMetadata
     // participants ada {id: '6014...@s.whatsapp.net', lid: '2255...@lid'}
     if (String(sender).endsWith('@lid') && !isOwner) {
@@ -789,8 +790,8 @@ async function start() {
         await reply(`id kau:\n- sender: ${sender}\n- senderAlt: ${senderAlt || '-'}\n- nombor: ${digits(sender) || digits(senderAlt) || '-'}\n- grup: ${from}\n- bot: ${sock.user?.id || '-'}\n- owner set: ${config.ownerNumber || '(kosong)'}\n- isOwner: ${isOwner ? 'YA' : 'TIDAK'}\n\ncopy paste mesej ni kat owner / kat Muse.`);
         return;
       }
-      // Grup belum authorize: tolak semua command lain
-      if (!groups.isAuthorized(from)) {
+      // Grup belum authorize: tolak semua command lain (DM owner dikecualikan)
+      if (!groups.isAuthorized(from) && !(!isGroup && isOwner)) {
         await reply('Grup ni belum authorized. Owner kena taip .auth dulu dalam grup ni.');
         return;
       }
