@@ -42,6 +42,63 @@ process.on('unhandledRejection', (err) => {
 // Foto terakhir setiap grup — untuk .ai baca foto tadi (foto dihantar dulu, .ai kemudian)
 const lastImage = new Map(); // jid -> { buffer, mime, at }
 
+
+// ---- Live browser interaktif (.live) — sesi Chromium per user+grup ----
+const LIVE_TXT = {
+  ms: { open: 'Live browser', elems: 'Elemen boleh klik', none: 'Tiada elemen boleh klik nampak dalam viewport.', gate: 'Page ni minta login/CAPTCHA/paywall — bot tak bypass. Sesi kekal, boleh .back atau .url page lain.', closing: 'Tap Pilih untuk klik, atau taip .klik <n> .taip <teks> .enter .scroll .back .tutup', noSess: 'Tiada sesi live. Mula dengan .live <url>', closed: 'Sesi live ditutup.', click: 'Klik', scroll: 'Scroll bawah', back: 'Back', refresh: 'Refresh' },
+  id: { open: 'Live browser', elems: 'Elemen yang bisa diklik', none: 'Tidak ada elemen yang bisa diklik terlihat di viewport.', gate: 'Halaman ini meminta login/CAPTCHA/paywall — bot tidak bypass. Sesi tetap ada, bisa .back atau .url halaman lain.', closing: 'Ketuk Pilih untuk klik, atau ketik .klik <n> .taip <teks> .enter .scroll .back .tutup', noSess: 'Tidak ada sesi live. Mulai dengan .live <url>', closed: 'Sesi live ditutup.', click: 'Klik', scroll: 'Scroll bawah', back: 'Back', refresh: 'Refresh' },
+  en: { open: 'Live browser', elems: 'Clickable elements', none: 'No clickable elements visible in viewport.', gate: 'This page asks for login/CAPTCHA/paywall — bot does not bypass. Session stays, use .back or .url another page.', closing: 'Tap Pilih to click, or type .klik <n> .taip <text> .enter .scroll .back .tutup', noSess: 'No live session. Start with .live <url>', closed: 'Live session closed.', click: 'Click', scroll: 'Scroll down', back: 'Back', refresh: 'Refresh' },
+};
+async function sendLiveCard(sock, from, msg, snap, lang) {
+  const T = LIVE_TXT[lang] || LIVE_TXT.ms;
+  let shotFile = null;
+  if (snap.shot) {
+    const name = `live-${Date.now()}.jpg`;
+    fs.writeFileSync(path.join(__dirname, 'data', 'out', name), snap.shot);
+    shotFile = `data/out/${name}`;
+  }
+  const lines = snap.elements.length
+    ? snap.elements.map((e) => `${e.n}. [${e.kind}] ${e.label}`).join('\n')
+    : T.none;
+  const options = snap.elements.slice(0, 7).map((e) => ({
+    id: `live:click:${e.n}`,
+    title: `${T.click} ${e.n}: ${e.label}`.slice(0, 60),
+    description: e.kind,
+  }));
+  options.push(
+    { id: 'live:scroll', title: T.scroll, description: '.scroll' },
+    { id: 'live:back', title: T.back, description: '.back' },
+    { id: 'live:refresh', title: T.refresh, description: '.refresh' },
+  );
+  await deliverBridgeAnswer(sock, from, msg, {
+    type: 'bundle',
+    intro: `${T.open}: ${snap.title}`,
+    schema: { live: snap.title, url: snap.url, elemen: snap.elements.length, screenshot: snap.shot ? 'ada' : 'gagal', ...(snap.notes.length ? { gate: snap.notes.join('+') } : {}) },
+    hasil: `${T.elems}:\n${lines}${snap.notes.length ? '\n\n⚠️ ' + T.gate : ''}`,
+    closing: T.closing,
+    image: shotFile ? { filePath: shotFile } : undefined,
+    sources: [{ title: snap.title, url: snap.url }],
+    options,
+  });
+}
+async function handleLiveTap(sock, from, msg, sender, tapId) {
+  const LB = require('./live-browser');
+  const lang = LM.getGroupLang(from);
+  const T = LIVE_TXT[lang] || LIVE_TXT.ms;
+  await reactTo(sock, msg, '🌐');
+  const prog = await startProgress(sock, from, msg, lang);
+  try {
+    const [, action, arg] = String(tapId).split(':');
+    const snap = await LB.act(from, sender, action, arg);
+    await sendLiveCard(sock, from, msg, snap, lang);
+    await prog.done(true);
+  } catch (e) {
+    await prog.done(false);
+    await sock.sendMessage(from, { text: e.message === 'NO_SESSION' ? T.noSess : `Live gagal: ${e.message}` }, { quoted: msg });
+  }
+  await reactTo(sock, msg, '✨');
+}
+
 // Bridge v2 — hantar jawapan merlyn ikut type: text / image / file / link.
 // ans datang dari museBridge.waitForAnswer (dah normalize). Return true kalau dah hantar.
 // React emoji pada mesej user (Munn 2026-12-11: "bot react juga").
@@ -149,7 +206,7 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
               sections: [{
                 title: 'Pilihan',
                 rows: ans.options.map((o) => ({
-                  id: `opt:${o.title}`, title: o.title, description: o.description || '',
+                  id: o.id || `opt:${o.title}`, title: o.title, description: o.description || '',
                 })),
               }],
             });
@@ -590,6 +647,10 @@ async function start() {
       }
       return;
     }
+    if (listResp && String(listResp).startsWith('live:')) {
+      await handleLiveTap(sock, from, msg, sender, String(listResp));
+      return;
+    }
     if (listResp && String(listResp).startsWith('opt:')) {
       const choice = String(listResp).slice(4).trim();
       if (choice && MUSE_BRIDGE) {
@@ -690,6 +751,10 @@ async function start() {
         } else {
           await sock.sendMessage(from, { text: s.fullText }, { quoted: msg });
         }
+        return;
+      }
+      if (btnId.startsWith('live:')) {
+        await handleLiveTap(sock, from, msg, sender, btnId);
         return;
       }
       if (btnId.startsWith('opt:')) {
@@ -1200,6 +1265,43 @@ async function start() {
         } catch (e) {
           await prog.done(false);
           await reply(`Browse gagal: ${e.message}`);
+        }
+        return;
+      }
+
+
+      // .live <url> — LIVE BROWSER interaktif (Chromium headless per user+grup)
+      // .klik/.taip/.enter/.scroll/.back/.refresh/.url/.tutup kawal sesi.
+      if (['live', 'klik', 'taip', 'enter', 'scroll', 'refresh', 'url', 'tutup'].includes(cmd)
+        || (cmd === 'back' && require('./live-browser').hasSession(from, sender))) {
+        const LB = require('./live-browser');
+        const lLang = LM.getGroupLangForce(from) ? LM.getGroupLang(from) : LM.getGroupLang(from);
+        const T = LIVE_TXT[lLang] || LIVE_TXT.ms;
+        const input = args.join(' ').trim();
+        if (cmd === 'live' && !input) { await reply(`Guna: ${config.prefix}live <url>\nContoh: ${config.prefix}live https://example.com\nLepas tu: .klik <n> .taip <teks> .enter .scroll .back .refresh .url <url> .tutup`); return; }
+        if (cmd === 'tutup') {
+          const ok = await LB.close(from, sender);
+          await reply(ok ? T.closed : T.noSess);
+          return;
+        }
+        await reactTo(sock, msg, '🌐');
+        const prog = await startProgress(sock, from, msg, lLang);
+        try {
+          let snap;
+          if (cmd === 'live') snap = await LB.openSession(from, sender, input);
+          else if (cmd === 'klik') snap = await LB.act(from, sender, 'click', input);
+          else if (cmd === 'taip') snap = await LB.act(from, sender, 'type', input);
+          else if (cmd === 'enter') snap = await LB.act(from, sender, 'enter');
+          else if (cmd === 'scroll') snap = await LB.act(from, sender, 'scroll', input);
+          else if (cmd === 'back') snap = await LB.act(from, sender, 'back');
+          else if (cmd === 'refresh') snap = await LB.act(from, sender, 'refresh');
+          else if (cmd === 'url') snap = await LB.act(from, sender, 'goto', input);
+          await sendLiveCard(sock, from, msg, snap, lLang);
+          await prog.done(true);
+          await reactTo(sock, msg, '✨');
+        } catch (e) {
+          await prog.done(false);
+          await reply(e.message === 'NO_SESSION' ? T.noSess : `Live gagal: ${e.message}`);
         }
         return;
       }

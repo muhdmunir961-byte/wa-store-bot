@@ -135,7 +135,7 @@ function createServer() {
               sections: [{
                 title: 'Pilihan',
                 rows: c.options.slice(0, 10).map((o) => ({
-                  id: `opt:${typeof o === 'string' ? o : o.title}`,
+                  id: (o && o.id) || `opt:${typeof o === 'string' ? o : o.title}`,
                   title: String(typeof o === 'string' ? o : o.title).slice(0, 60),
                   description: String((o && o.description) || '').slice(0, 72),
                 })),
