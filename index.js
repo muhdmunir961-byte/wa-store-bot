@@ -1088,12 +1088,22 @@ async function start() {
       // block/challenge, jadi research jalan via bridge browser merlyn.
       if (cmd === 'research' || cmd === 'riset') {
         const topic = args.join(' ').trim();
-        if (!topic) { await reply(`Guna: ${config.prefix}research <topik>\nContoh: ${config.prefix}research harga emas minggu ni`); return; }
+        // Research base on foto: caption/reply foto/sticker + .research [topik]
+        let photoFile = null;
+        try {
+          const photo = await resolveAiPhoto({ msg, imageMsg, quotedMessage: ctxInfo.quotedMessage, ctxInfo, from, cached: lastImage.get(from), question: topic || 'research foto ni', downloadMediaMessage });
+          if (photo && photo.buffer) {
+            const name = `research-${Date.now()}.jpg`;
+            fs.writeFileSync(path.join(__dirname, 'data', 'out', name), photo.buffer);
+            photoFile = `data/out/${name}`;
+          }
+        } catch {}
+        if (!topic && !photoFile) { await reply(`Guna: ${config.prefix}research <topik>\nAtau reply foto/sticker dengan ${config.prefix}research\nContoh: ${config.prefix}research harga emas minggu ni`); return; }
         if (!MUSE_BRIDGE) { await reply('Research tak aktif buat masa ni.'); return; }
         const rLang = LM.getGroupLangForce(from) ? LM.getGroupLang(from) : LM.detectLang(topic, LM.getGroupLang(from));
         await reactTo(sock, msg, '🔎');
         const prog = await startProgress(sock, from, msg, rLang);
-        const q = `${LM.LANG_LINE[rLang]}\n[RESEARCH] Research topik ni guna browser search, baca sumber sebenar, sahkan fakta, dan share hasil sebagai bundle kad: intro ringkas, schema JSON padat dengan dapatan utama + nombor sebenar, hasil, closing, dan sources (maks 7, URL sebenar dari carian, wajib). Jangan reka fakta/link.\nTopik: ${topic}`;
+        const q = `${LM.LANG_LINE[rLang]}\n[RESEARCH] Research ${photoFile ? `base on foto di fail ${photoFile} (path relatif folder bot ~/workspace/wa-scraper-bot — baca foto tu dulu, kenal pasti subjek/produk/tempat, lepas tu research browser tentangnya)` : 'topik ni'} guna browser search, baca sumber sebenar, sahkan fakta, dan share hasil sebagai bundle kad: intro ringkas, schema JSON padat dengan dapatan utama + nombor sebenar, hasil, closing, dan sources (maks 7, URL sebenar dari carian, wajib). Jangan reka fakta/link. Jangan kenal pasti orang peribadi dalam foto.\nTopik: ${topic || '(dari foto)'}`;
         const qid = await museBridge.enqueue(q, from, sender);
         const ans = await museBridge.waitForAnswer(qid, 240000);
         if (!ans) { await prog.done(false); await reply('Research ambil masa lama, cuba lagi sekejap.'); return; }
