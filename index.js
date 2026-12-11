@@ -158,15 +158,23 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
 // .help — ringkas: command teras + menu kategori. Bukan dump full semua
 // (Munn 2026-12-11: split ikut katalog, biar tersusun).
 function buildHelpText() {
-  return `${config.botName} — prefix ${config.prefix}, semua orang boleh guna
-
-.ai <soalan> — tanya AI apa saja (foto/video: caption .ai ...)
-.play <lagu> — lagu penuh audio + video terus dalam WA
-.template — template teks siap copy-paste
-.panduan <command> — cara guna mana-mana command
-.ping — test bot hidup
-
-${require('./catalog-menu').menuText()}`;
+  const CM = require('./catalog-menu');
+  const total = CM.orderedCategories().reduce((s, c) => s + c.count, 0);
+  return CM.schema({
+    system: 'MERLYN AI',
+    status: 'online 🟢',
+    prefix: config.prefix,
+    core: {
+      '.ai': 'tanya apa saja (foto/video: caption .ai ...)',
+      '.play': 'lagu penuh audio + video',
+      '.template': 'template teks copy-paste',
+      '.panduan': 'cara guna command',
+      '.ping': 'test bot hidup',
+    },
+    commands: total,
+    modules: CM.modulesObj(),
+    input: '.fitur <module>',
+  });
 }
 
 // Katalog FITUR grup AI — dari templates.js (tpl.katalog). BUKAN jualan:
@@ -417,11 +425,11 @@ async function start() {
         catch { await sock.sendMessage(from, { text }, { quoted: msg }); }
       };
       if (btnId === 'start-chat') {
-        await sock.sendMessage(from, { text: '🤖 Taip .ai <soalan> — contoh: .ai buatkan pantun tentang kopi\nFoto/video pun boleh: hantar dengan caption .ai baca ni' }, { quoted: msg });
+        await sock.sendMessage(from, { text: CM.schema({ ai_chat: 'ready', input: '.ai <soalan>', example: '.ai buatkan pantun kopi', media: 'foto/video + caption .ai baca ni' }) }, { quoted: msg });
         return;
       }
       if (btnId === 'play-lagu') {
-        await sock.sendMessage(from, { text: '🎵 Taip .play <nama lagu> — contoh: .play oliviarodrigo the cure' }, { quoted: msg });
+        await sock.sendMessage(from, { text: CM.schema({ music: 'ready', input: '.play <nama lagu>', example: '.play oliviarodrigo the cure' }) }, { quoted: msg });
         return;
       }
       if (btnId === 'fitur-semua') { await sock.sendMessage(from, { text: CM.allText(1) }, { quoted: msg }); return; }

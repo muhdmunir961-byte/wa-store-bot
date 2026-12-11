@@ -15,9 +15,10 @@ ok('menu: semua kategori data muncul, jumlah = total command', () => {
   assert.deepStrictEqual(cats.map((c) => c.cat).sort(), dataCats);
   assert.strictEqual(cats.reduce((s, c) => s + c.count, 0), CATALOG.allCommands().length);
   const menu = CM.menuText();
-  for (const c of cats) assert(menu.includes(c.cat), `menu tiada ${c.cat}`);
-  // Menu tak patut dump nama command — semak beberapa command tak muncul
-  assert(!menu.includes('.play —'), 'menu dump command');
+  for (const c of cats) assert(menu.includes(c.cat.toUpperCase()), `menu tiada ${c.cat}`);
+  // Menu gaya JSON schema dalam blok monospace, tak dump nama command
+  assert(menu.startsWith('```\n{') && menu.endsWith('}\n```'), 'menu bukan JSON schema');
+  assert(!menu.includes('".play"'), 'menu dump command');
 });
 
 ok('resolveCategory: nombor, nama, alias, tak wujud', () => {
@@ -34,28 +35,27 @@ ok('resolveCategory: nombor, nama, alias, tak wujud', () => {
 ok('categoryText: hanya command kategori tu, paging betul', () => {
   const tools = CATALOG.commandsByCat('Tools');
   const p1 = CM.categoryText('Tools', 1);
-  assert(p1.includes(`Tools — ${tools.length} command`));
-  const listed = p1.split('\n').filter((l) => /^\.[a-z0-9]+( —|$)/.test(l));
+  assert(p1.includes('"module": "🔵 TOOLS"') && p1.includes(`"commands": ${tools.length}`));
+  const listed = [...p1.matchAll(/^\s+"\.(\S+)",?$/gm)].map((m) => m[1]);
   assert(listed.length <= 25, `page 1 ada ${listed.length} baris`);
-  for (const line of listed) {
-    const name = line.slice(1).split(' ')[0].split('—')[0].trim();
+  for (const name of listed) {
     assert(tools.some((c) => c.name === name), `${name} bukan Tools`);
   }
   if (tools.length > 25) {
-    assert(p1.includes('.fitur tools 2'));
+    assert(p1.includes('"next": ".fitur tools 2"'));
     const p2 = CM.categoryText('Tools', 2);
-    assert(p2.includes('halaman 2/'));
+    assert(p2.includes('"page": "2/'));
   }
 });
 
 ok('fiturReply: menu / kategori / semua / tak wujud', () => {
   assert.strictEqual(CM.fiturReply([]), CM.menuText());
-  assert(CM.fiturReply(['tools']).includes('Tools —'));
-  assert(CM.fiturReply(['5']).includes('command (halaman'));
-  assert(CM.fiturReply(['semua']).includes('Semua Fitur'));
-  assert(CM.fiturReply(['semua', '2']).includes('halaman 2/'));
+  assert(CM.fiturReply(['tools']).includes('"module": "🔵 TOOLS"'));
+  assert(CM.fiturReply(['5']).includes('"page": "1/'));
+  assert(CM.fiturReply(['semua']).includes('"system": "MERLYN AI"'));
+  assert(CM.fiturReply(['semua', '2']).includes('"page": "2/'));
   const bad = CM.fiturReply(['xyzabc']);
-  assert(bad.includes('tak jumpa') && bad.includes('Katalog Fitur'));
+  assert(bad.includes('tak jumpa') && bad.includes('"modules"'));
 });
 
 console.log(`\n${passed} tests passed`);

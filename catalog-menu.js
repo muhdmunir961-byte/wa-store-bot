@@ -1,14 +1,16 @@
-// catalog-menu.js — katalog fitur SPLIT ikut kategori (Munn, 2026-12-11):
-// .fitur / .help tunjuk menu kategori saja, bukan terpampang full semua.
-// .fitur <nombor|kategori> [page] — command kategori tu saja.
-// .fitur semua [page] — senarai penuh lama (flat, berpaging).
+// catalog-menu.js — katalog fitur SPLIT ikut kategori, gaya JSON schema
+// dalam blok monospace (Munn, 2026-12-11: "schema json je la" — fully AI,
+// bukan gaya store). .fitur/.help tunjuk menu module saja, bukan full dump.
+// .fitur <nombor|kategori> [page] — command module tu saja.
+// .fitur semua [page] — senarai penuh (flat, berpaging).
 const CATALOG = require('./command-catalog');
 
+// Emoji = warna kategori (WA teks takde color formatting — Munn nak bewarna).
 const CAT_ORDER = [
-  ['AI', '🤖'], ['Lagu', '🎵'], ['Musik', '🎸'], ['Games', '🎮'],
-  ['Tools', '🛠️'], ['Info', 'ℹ️'], ['Fun', '🎲'], ['Student', '🎓'],
-  ['Kerjaya', '💼'], ['Bisnes', '🏪'], ['Indo', '🇮🇩'], ['Group', '👥'],
-  ['Umum', '⚙️'], ['Store', '🛒'],
+  ['AI', '🟣'], ['Lagu', '🟢'], ['Musik', '🟡'], ['Games', '🔴'],
+  ['Tools', '🔵'], ['Info', '⚪'], ['Fun', '🟠'], ['Student', '🟪'],
+  ['Kerjaya', '🟩'], ['Bisnes', '🟧'], ['Indo', '🟥'], ['Group', '🟦'],
+  ['Umum', '⬛'], ['Store', '🟫'],
 ];
 
 const ALIASES = {
@@ -34,11 +36,50 @@ function orderedCategories() {
   return out;
 }
 
+// Render JSON schema dalam blok monospace WA. Renderer sendiri sebab
+// JSON.stringify kembangkan array jadi multi-line dan susun semula key
+// nombor ("10" sebelum "01"). Map kekalkan susunan module.
+function renderValue(v, indent) {
+  if (v instanceof Map) return renderPairs([...v.entries()], indent);
+  if (Array.isArray(v)) {
+    if (v.every((x) => typeof x !== 'object')) {
+      return '[' + v.map((x) => JSON.stringify(x)).join(', ') + ']';
+    }
+    const pad = ' '.repeat(indent + 2);
+    return '[\n' + v.map((x) => pad + renderValue(x, indent + 2)).join(',\n')
+      + '\n' + ' '.repeat(indent) + ']';
+  }
+  if (v && typeof v === 'object') return renderPairs(Object.entries(v), indent);
+  return JSON.stringify(v);
+}
+function renderPairs(pairs, indent = 0) {
+  const pad = ' '.repeat(indent + 2);
+  const lines = pairs.map(([k, v]) => pad + JSON.stringify(k) + ': ' + renderValue(v, indent + 2));
+  return '{\n' + lines.join(',\n') + '\n' + ' '.repeat(indent) + '}';
+}
+function schema(obj) {
+  return '```\n' + renderValue(obj, 0) + '\n```';
+}
+
+function modulesObj() {
+  const modules = new Map();
+  orderedCategories().forEach((c, i) => {
+    modules.set(String(i + 1).padStart(2, '0'), [`${c.emoji} ${c.cat.toUpperCase()}`, c.count]);
+  });
+  return modules;
+}
+
 function menuText() {
   const cats = orderedCategories();
   const total = cats.reduce((s, c) => s + c.count, 0);
-  const lines = cats.map((c, i) => `${i + 1}. ${c.emoji} ${c.cat} (${c.count})`);
-  return `📋 Katalog Fitur Merlyn — ${total} command, ${cats.length} kategori\n\n${lines.join('\n')}\n\nTaip .fitur <nombor> atau .fitur <kategori> — contoh: .fitur 5 / .fitur tools\n.panduan <command> untuk cara guna. .fitur semua untuk senarai penuh.`;
+  return schema({
+    system: 'MERLYN AI',
+    status: 'online 🟢',
+    commands: total,
+    modules: modulesObj(),
+    input: '.fitur <module>',
+    help: '.panduan <command>',
+  });
 }
 
 function resolveCategory(input) {
@@ -62,26 +103,33 @@ function categoryText(cat, page) {
   const p = Math.max(1, Math.min(totalPages, page || 1));
   const slice = cmds.slice((p - 1) * PER_PAGE, p * PER_PAGE);
   const emoji = (CAT_ORDER.find(([c]) => c === cat) || [null, '📌'])[1];
-  const lines = slice.map((c) => {
-    const desc = String(c.desc || '').replace(/\s+/g, ' ').trim();
-    const short = desc.length > 64 ? desc.slice(0, 61) + '…' : desc;
-    return short ? `.${c.name} — ${short}` : `.${c.name}`;
-  });
-  let footer = `\n\n.panduan <command> untuk cara guna. .fitur untuk menu kategori.`;
-  if (p < totalPages) footer = `\n\nTaip .fitur ${cat.toLowerCase()} ${p + 1} untuk halaman seterusnya.` + footer;
-  return `${emoji} ${cat} — ${cmds.length} command (halaman ${p}/${totalPages})\n\n${lines.join('\n')}${footer}`;
+  const obj = {
+    module: `${emoji} ${cat.toUpperCase()}`, 
+    commands: cmds.length,
+    page: `${p}/${totalPages}`,
+    list: slice.map((c) => `.${c.name}`),
+  };
+  if (p < totalPages) obj.next = `.fitur ${cat.toLowerCase()} ${p + 1}`;
+  obj.back = '.fitur';
+  obj.help = '.panduan <command>';
+  return schema(obj);
 }
 
-// Senarai penuh lama (flat semua command, berpaging 30).
+// Senarai penuh (flat semua command, berpaging 30).
 function allText(page) {
   const per = 30;
   const all = CATALOG.allCommands().slice().sort((a, b) => a.name.localeCompare(b.name));
   const totalPages = Math.ceil(all.length / per);
   const p = Math.max(1, Math.min(totalPages, page || 1));
-  const lines = all.slice((p - 1) * per, p * per).map((c) => `.${c.name} [${c.cat}]`);
-  let footer = `\n\n.fitur untuk menu kategori, .panduan <command> untuk cara guna.`;
-  if (p < totalPages) footer = `\n\nTaip .fitur semua ${p + 1} untuk halaman seterusnya.` + footer;
-  return `📋 Semua Fitur (${all.length} command) — halaman ${p}/${totalPages}\n\n${lines.join('\n')}${footer}`;
+  const obj = {
+    system: 'MERLYN AI',
+    commands: all.length,
+    page: `${p}/${totalPages}`,
+    list: all.slice((p - 1) * per, p * per).map((c) => `.${c.name} [${c.cat}]`),
+  };
+  if (p < totalPages) obj.next = `.fitur semua ${p + 1}`;
+  obj.back = '.fitur';
+  return schema(obj);
 }
 
 // Router .fitur: [] -> menu | [semua, page?] -> flat | [nombor|kategori, page?] -> kategori
@@ -90,8 +138,14 @@ function fiturReply(args) {
   if (!a.length) return menuText();
   if (/^(semua|all|full)$/i.test(a[0])) return allText(parseInt(a[1], 10) || 1);
   const cat = resolveCategory(a[0]);
-  if (!cat) return `Kategori "${a[0]}" tak jumpa.\n\n${menuText()}`;
+  if (!cat) {
+    return schema({
+      error: `module "${a[0]}" tak jumpa`,
+      input: '.fitur <module>',
+      modules: modulesObj(),
+    });
+  }
   return categoryText(cat, parseInt(a[1], 10) || 1);
 }
 
-module.exports = { menuText, categoryText, allText, fiturReply, resolveCategory, orderedCategories };
+module.exports = { menuText, categoryText, allText, fiturReply, resolveCategory, orderedCategories, schema, modulesObj };
