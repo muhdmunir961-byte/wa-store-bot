@@ -57,10 +57,34 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
   };
   try {
     if (ans.type === 'bundle') {
-      // Teks + gambar + fail, maks 2 bubble: caption gambar bawa teks penuh
-      // (had caption WA 1024 aksara), fail bubble kedua. Elak "pecah" 4 mesej.
       const imgFile = ans.image ? museBridge.resolveAnswerFile(ans.image) : null;
       const docFile = ans.file ? museBridge.resolveAnswerFile(ans.file) : null;
+      // Kad reply penuh (intro+schema+hasil+gambar+kad fail+penutup) dalam
+      // SATU gambar — gaya bubble Muse yang Munn wajibkan. Fail bubble kedua.
+      if (ans.intro || ans.schema || ans.hasil) {
+        try {
+          const card = await require('./reply-card').renderReplyCard({
+            intro: ans.intro,
+            schema: ans.schema,
+            hasil: ans.hasil,
+            closing: ans.closing,
+            imagePath: imgFile,
+            fileName: ans.file ? (ans.file.filename || path.basename(ans.file.filePath || '')) : null,
+            fileSize: docFile ? `${Math.max(1, Math.round(fs.statSync(docFile).size / 1024))} kB` : '',
+          });
+          await sock.sendMessage(from, { image: card, caption: '' }, { quoted: msg });
+          if (docFile) {
+            await sock.sendMessage(from, {
+              document: fs.readFileSync(docFile),
+              fileName: ans.file.filename || path.basename(docFile),
+              mimetype: ans.file.mimetype || 'application/octet-stream',
+              caption: (ans.file.caption || '').slice(0, 1024),
+            }, { quoted: msg });
+          }
+          return true;
+        } catch (e) { console.error('reply-card gagal, fallback bundle biasa:', e.message); }
+      }
+      // Fallback: caption gambar bawa teks penuh (had caption WA 1024 aksara).
       const fitsCaption = text.length <= 1024;
       if (imgFile || ans.image?.url) {
         const caption = fitsCaption ? text : (ans.image.caption || '');

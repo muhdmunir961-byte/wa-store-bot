@@ -59,6 +59,13 @@ function normalizeAnswer(answer) {
   if (typeof answer.filePath === 'string') out.filePath = answer.filePath;
   if (typeof answer.filename === 'string') out.filename = answer.filename;
   if (typeof answer.mimetype === 'string') out.mimetype = answer.mimetype;
+  // bundle kad: intro/schema/hasil/closing render jadi satu gambar kad
+  if (type === 'bundle') {
+    for (const f of ['intro', 'hasil', 'closing']) {
+      if (typeof answer[f] === 'string') out[f] = answer[f];
+    }
+    if (answer.schema && typeof answer.schema === 'object') out.schema = answer.schema;
+  }
   // bundle: teks + gambar + fail dalam maks 2 bubble (caption gambar bawa teks)
   if (type === 'bundle') {
     for (const k of ['image', 'file']) {
