@@ -1052,6 +1052,9 @@ async function start() {
 
       if (cmd === 'ai') {
         const question = args.join(' ').trim();
+        const aiLangEarly = LM.getGroupLangForce(from)
+          ? LM.getGroupLang(from)
+          : LM.detectLang(question, LM.getGroupLang(from));
         if (!question) {
           await reply(
             `Guna: ${config.prefix}ai <soalan>\nContoh:\n${config.prefix}ai apa itu scraping?\n${config.prefix}ai berapa harga di https://example.com/produk/123 ?\nFoto: hantar foto dengan caption ${config.prefix}ai baca foto ni\nVideo: hantar video dengan caption ${config.prefix}ai <soalan> — atau reply video dengan ${config.prefix}ai <soalan> (max 50MB / 5 minit, bot baca 4 frame)`
@@ -1086,6 +1089,27 @@ async function start() {
             return;
           }
         }
+        // Vision via Muse bridge dulu (merlyn baca sendiri — tak perlu
+        // GEMINI/GROQ key). Fail gambar simpan data/out, watcher baca fail tu.
+        const bridgeVision = async (buffers, promptText) => {
+          if (!MUSE_BRIDGE) return null;
+          const files = buffers.map((b, i) => {
+            const name = `vision-${Date.now()}-${i}.jpg`;
+            fs.writeFileSync(path.join(__dirname, 'data', 'out', name), b);
+            return `data/out/${name}`;
+          });
+          const langLineV = LM.LANG_LINE[aiLangEarly];
+          const q = `${langLineV}\nBaca gambar di fail ini: ${files.join(', ')} (path relatif folder bot ~/workspace/wa-scraper-bot).\nSoalan: ${promptText}`;
+          await reactTo(sock, msg, '👀');
+          const prog = await startProgress(sock, from, msg, aiLangEarly);
+          const qid = await museBridge.enqueue(q, from, sender);
+          const ans = await museBridge.waitForAnswer(qid, 120000);
+          if (!ans) { await prog.done(false); return null; }
+          const sent = await deliverBridgeAnswer(sock, from, msg, ans);
+          await prog.done(true);
+          await reactTo(sock, msg, '✨');
+          return sent || true;
+        };
         // ---- Vision: foto dalam mesej yang sama, foto yang di-reply, atau foto tadi ----
         // Reply-to-photo: ".ai rate jokes ni" reply ke foto orang lain — download
         // gambar quoted tu, layan macam caption foto biasa. Soalan .ai tu sendiri
@@ -1107,6 +1131,11 @@ async function start() {
             const buf = photo.buffer; const mime = photo.mime || 'image/jpeg';
             if (!buf || buf.length > 5 * 1024 * 1024) { await reply('Foto terlalu besar / gagal download. Cuba foto bawah 5MB.'); return; }
             lastImage.set(from, { buffer: buf, mime, at: Date.now() });
+            const sentB = await bridgeVision([buf], question);
+            if (sentB) {
+              try { LM.recordAiExchange(from, sender, question, '(baca foto via merlyn)'); } catch {}
+              return;
+            }
             await reply('baca foto sekejap...');
             const v = await askVision(buf, mime, question);
             const sentV = await reply(v.text);
@@ -1138,7 +1167,12 @@ async function start() {
             try {
               const times = video.frames.map((f) => `${f.at}s`).join(', ');
               await reply(`baca video sekejap... (${Math.round(video.duration)}s, 4 frame)`);
-              const prompt = `Ini 4 frame dari sebuah video berdurasi ${Math.round(video.duration)} saat (frame pada ${times}). Jawab soalan ini tentang isi video tersebut, dalam bahasa yang sama dengan soalan, ringkas:\n${question}`;
+              const prompt = `Ini 4 frame dari sebuah video berdurasi ${Math.round(video.duration)} saat (frame pada ${times}). Jawab soalan ini tentang isi video tersebut, ringkas:\n${question}`;
+              const sentBV = await bridgeVision(video.frames.map((f) => f.buffer || f), prompt);
+              if (sentBV) {
+                try { LM.recordAiExchange(from, sender, question, '(baca video via merlyn)'); } catch {}
+                return;
+              }
               const v = await askVisionMulti(video.frames, prompt);
               const sentV = await reply(v.text);
               try { if (sentV && sentV.key && sentV.key.id) LM.trackAiReply(sentV.key.id, question, v.text); LM.recordAiExchange(from, sender, question, v.text); } catch {}
