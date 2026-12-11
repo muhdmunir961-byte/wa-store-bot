@@ -1058,6 +1058,26 @@ async function start() {
         return;
       }
 
+      // .research <topik> — research browser oleh merlyn (Muse) + share
+      // kad ringkasan dengan Sources. Search engine direct dari bot kena
+      // block/challenge, jadi research jalan via bridge browser merlyn.
+      if (cmd === 'research' || cmd === 'riset') {
+        const topic = args.join(' ').trim();
+        if (!topic) { await reply(`Guna: ${config.prefix}research <topik>\nContoh: ${config.prefix}research harga emas minggu ni`); return; }
+        if (!MUSE_BRIDGE) { await reply('Research tak aktif buat masa ni.'); return; }
+        const rLang = LM.getGroupLangForce(from) ? LM.getGroupLang(from) : LM.detectLang(topic, LM.getGroupLang(from));
+        await reactTo(sock, msg, '🔎');
+        const prog = await startProgress(sock, from, msg, rLang);
+        const q = `${LM.LANG_LINE[rLang]}\n[RESEARCH] Research topik ni guna browser search, baca sumber sebenar, sahkan fakta, dan share hasil sebagai bundle kad: intro ringkas, schema JSON padat dengan dapatan utama + nombor sebenar, hasil, closing, dan sources (maks 7, URL sebenar dari carian, wajib). Jangan reka fakta/link.\nTopik: ${topic}`;
+        const qid = await museBridge.enqueue(q, from, sender);
+        const ans = await museBridge.waitForAnswer(qid, 240000);
+        if (!ans) { await prog.done(false); await reply('Research ambil masa lama, cuba lagi sekejap.'); return; }
+        await deliverBridgeAnswer(sock, from, msg, ans);
+        await prog.done(true);
+        await reactTo(sock, msg, '✨');
+        return;
+      }
+
       if (cmd === 'berita') {
         const q = args.join(' ').trim() || 'FOMC';
         const out = await searchNews(q);
