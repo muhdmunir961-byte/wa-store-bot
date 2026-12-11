@@ -56,17 +56,23 @@ function progressBar(pct) {
   const filled = Math.round(pct / 10);
   return '▓'.repeat(filled) + '░'.repeat(10 - filled);
 }
-async function startProgress(sock, from, msg) {
+const PROGRESS_TXT = {
+  ms: { doing: 'merlyn tengah buat...', done: 'siap', slow: 'merlyn lambat sikit, cuba fallback AI...' },
+  id: { doing: 'merlyn lagi proses...', done: 'selesai', slow: 'merlyn agak lambat, coba fallback AI...' },
+  en: { doing: 'merlyn is on it...', done: 'done', slow: 'merlyn is slow, trying fallback AI...' },
+};
+async function startProgress(sock, from, msg, lang = 'ms') {
+  const T = PROGRESS_TXT[lang] || PROGRESS_TXT.ms;
   let sent = null;
   try {
-    sent = await sock.sendMessage(from, { text: `🔮 merlyn tengah buat...\n${progressBar(10)} 10%` }, { quoted: msg });
+    sent = await sock.sendMessage(from, { text: `🔮 ${T.doing}\n${progressBar(10)} 10%` }, { quoted: msg });
   } catch {}
   let pct = 10;
   const timer = setInterval(async () => {
     if (!sent || pct >= 90) return;
     pct = Math.min(90, pct + 20);
     try {
-      await sock.sendMessage(from, { text: `🔮 merlyn tengah buat...\n${progressBar(pct)} ${pct}%`, edit: sent.key });
+      await sock.sendMessage(from, { text: `🔮 ${T.doing}\n${progressBar(pct)} ${pct}%`, edit: sent.key });
     } catch {}
   }, 8000);
   return {
@@ -75,7 +81,7 @@ async function startProgress(sock, from, msg) {
       if (!sent) return;
       try {
         await sock.sendMessage(from, {
-          text: ok ? `✨ siap\n${progressBar(100)} 100%` : 'merlyn lambat sikit, cuba fallback AI...',
+          text: ok ? `✨ ${T.done}\n${progressBar(100)} 100%` : T.slow,
           edit: sent.key,
         });
       } catch {}
@@ -1209,7 +1215,7 @@ async function start() {
         // ---- Muse bridge: .ai dijawab merlyn (Muse) via queue ----
         if (MUSE_BRIDGE) {
           await reactTo(sock, msg, '🔮');
-          const prog = await startProgress(sock, from, msg);
+          const prog = await startProgress(sock, from, msg, aiLang);
           const qid = await museBridge.enqueue(bridgeQuestion, from, sender);
           const ans = await museBridge.waitForAnswer(qid, 120000);
           if (ans) {
