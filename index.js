@@ -1148,6 +1148,62 @@ async function start() {
         return;
       }
 
+      // .browse <url|soalan> — buka page public (title+teks+screenshot kad)
+      // atau search web via bridge research bila bukan URL.
+      if (cmd === 'browse' || cmd === 'lawat') {
+        const input = args.join(' ').trim();
+        if (!input) { await reply(`Guna: ${config.prefix}browse <url>\nContoh: ${config.prefix}browse https://example.com\nAtau ${config.prefix}browse <soalan> untuk search web`); return; }
+        const bLang = LM.getGroupLangForce(from) ? LM.getGroupLang(from) : LM.detectLang(input, LM.getGroupLang(from));
+        const isUrl = /^https?:\/\/\S+$/i.test(input) || /^[a-z0-9-]+(\.[a-z0-9-]+)+\/?\S*$/i.test(input);
+        if (!isUrl) {
+          if (!MUSE_BRIDGE) { await reply('Browse search tak aktif buat masa ni.'); return; }
+          await reactTo(sock, msg, '🔎');
+          const prog = await startProgress(sock, from, msg, bLang);
+          const q = `${LM.LANG_LINE[bLang]}\n[BROWSE SEARCH] Search web untuk soalan ni guna browser search, baca sumber sebenar, share bundle kad intro+schema+hasil+closing+sources maks 7 URL sebenar wajib + options. Jangan reka.\nSoalan: ${input}`;
+          const qid = await museBridge.enqueue(q, from, sender);
+          const ans = await museBridge.waitForAnswer(qid, 240000);
+          if (!ans) { await prog.done(false); await reply('Browse ambil masa lama, cuba lagi sekejap.'); return; }
+          await deliverBridgeAnswer(sock, from, msg, ans);
+          await prog.done(true);
+          await reactTo(sock, msg, '✨');
+          return;
+        }
+        await reactTo(sock, msg, '🔎');
+        const prog = await startProgress(sock, from, msg, bLang);
+        try {
+          const BROWSE = require('./browse');
+          const page = await BROWSE.fetchPage(/^https?:\/\//i.test(input) ? input : `https://${input}`);
+          const shot = await BROWSE.screenshot(page.url);
+          let shotFile = null;
+          if (shot) {
+            const name = `browse-${Date.now()}.jpg`;
+            fs.writeFileSync(path.join(__dirname, 'data', 'out', name), shot);
+            shotFile = `data/out/${name}`;
+          }
+          const id = bLang === 'id';
+          await deliverBridgeAnswer(sock, from, msg, {
+            type: 'bundle',
+            intro: id ? `Hasil browse: ${page.title}` : `Hasil browse: ${page.title}`,
+            schema: { browse: page.title, url: page.url, status: page.status, kata: page.words, screenshot: shot ? 'ada' : 'gagal' },
+            hasil: (page.desc ? page.desc + '\n\n' : '') + page.text.slice(0, 700),
+            closing: id ? 'Mau diringkas atau dibaca lebih dalam?' : 'Nak ringkasan atau baca lebih dalam?',
+            image: shotFile ? { filePath: shotFile } : undefined,
+            sources: [{ title: page.title, url: page.url }],
+            options: [
+              { title: `Ringkaskan page ${page.url}`, description: id ? 'Ringkasan penuh' : 'Ringkasan penuh' },
+              { title: `Baca lebih dalam ${page.url}`, description: id ? 'Detail dan fakta penting' : 'Detail dan fakta penting' },
+              { title: `Screenshot penuh ${page.url}`, description: 'Full page' },
+            ],
+          });
+          await prog.done(true);
+          await reactTo(sock, msg, '✨');
+        } catch (e) {
+          await prog.done(false);
+          await reply(`Browse gagal: ${e.message}`);
+        }
+        return;
+      }
+
       if (cmd === 'berita') {
         const q = args.join(' ').trim() || 'FOMC';
         const out = await searchNews(q);

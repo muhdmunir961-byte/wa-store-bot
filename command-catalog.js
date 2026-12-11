@@ -89,6 +89,7 @@ const REAL = [
   ['pagi', 'Fun', '.pagi', '.pagi', 'Alias .salam.'],
   ['random', 'Fun', '.random <min>-<max>', '.random 1-100', 'Nombor rawak dalam range.'],
   ['pilih', 'Fun', '.pilih <a> | <b> | <c>', '.pilih makan | tidur | main', 'Bot pilihkan satu dari pilihan kau.'],
+  ['browse', 'AI', '.browse <url|soalan>', '.browse https://example.com', 'Browse web: buka page public (title, teks, screenshot kad) atau search soalan dengan Sources.'],
   ['research', 'AI', '.research <topik>', '.research harga emas', 'Research browser oleh merlyn + share kad ringkasan dengan Sources.'],
   ['sticker', 'Fun', '.sticker', '.sticker', 'Sticker WA: gambar/video/teks, .sticker audio <teks> sticker + voice.'],
   ['hd', 'Tools', '.hd [2|3|4]', '.hd', 'Besarkan gambar jadi HD (2x/3x/4x upscale + sharpen) — hantar gambar dengan caption .hd atau reply gambar.'],
