@@ -4,6 +4,7 @@
 // .fitur <nombor|kategori> [page] — command module tu saja.
 // .fitur semua [page] — senarai penuh (flat, berpaging).
 const CATALOG = require('./command-catalog');
+const { toId } = require('./i18n');
 
 // Emoji + hex = warna kategori. Teks WA takde color formatting, jadi warna
 // teks sebenar render sebagai gambar (schema-image.js) — Munn nak bewarna.
@@ -167,11 +168,11 @@ function moduleRows() {
     description: `${c.count} command`,
   }));
 }
-function commandRows(cmds) {
+function commandRows(cmds, lang) {
   return cmds.map((c) => ({
     id: `cmd:${c.name}`,
     title: `.${c.name}`.slice(0, 24),
-    description: String(c.desc || c.usage || '').replace(/\s+/g, ' ').trim().slice(0, 60),
+    description: (lang === 'id' ? toId(String(c.desc || c.usage || '')) : String(c.desc || c.usage || '')).replace(/\s+/g, ' ').trim().slice(0, 60),
   }));
 }
 function menuButtons() {
@@ -195,7 +196,7 @@ function helpButtons(prefix) {
     { copyText: plainSchema(helpObj(prefix)), displayText: '📋 Copy' },
   ];
 }
-function categoryButtons(cat, page) {
+function categoryButtons(cat, page, lang) {
   const cmds = CATALOG.commandsByCat(cat);
   const totalPages = Math.max(1, Math.ceil(cmds.length / PER_PAGE));
   const p = Math.max(1, Math.min(totalPages, page || 1));
@@ -203,7 +204,7 @@ function categoryButtons(cat, page) {
   return [
     {
       displayText: '📂 Pilih Command',
-      sections: [{ title: `${cat.toUpperCase()} — page ${p}/${totalPages}`, rows: commandRows(slice) }],
+      sections: [{ title: `${cat.toUpperCase()} — page ${p}/${totalPages}`, rows: commandRows(slice, lang) }],
     },
     p < totalPages
       ? { id: 'next', displayText: `➡️ Page ${p + 1}/${totalPages}` }
@@ -211,7 +212,7 @@ function categoryButtons(cat, page) {
     { copyText: plainSchema(categoryObj(cat, p)), displayText: '📋 Copy' },
   ];
 }
-function allButtons(page) {
+function allButtons(page, lang) {
   const all = CATALOG.allCommands().slice().sort((a, b) => a.name.localeCompare(b.name));
   const totalPages = Math.ceil(all.length / 30);
   const p = Math.max(1, Math.min(totalPages, page || 1));
@@ -219,7 +220,7 @@ function allButtons(page) {
   return [
     {
       displayText: '📂 Pilih Command',
-      sections: [{ title: `Semua — page ${p}/${totalPages}`, rows: commandRows(slice) }],
+      sections: [{ title: `Semua — page ${p}/${totalPages}`, rows: commandRows(slice, lang) }],
     },
     p < totalPages
       ? { id: 'next', displayText: `➡️ Page ${p + 1}/${totalPages}` }
@@ -229,7 +230,7 @@ function allButtons(page) {
 }
 
 // Panduan satu command — gaya schema sama, untuk tap row Pilih Command.
-function panduanObj(name) {
+function panduanObj(name, lang) {
   const g = CATALOG.findCommand(name);
   if (!g) return null;
   const emoji = (CAT_ORDER.find(([c]) => c === g.cat) || [null, '📌'])[1];
@@ -238,7 +239,7 @@ function panduanObj(name) {
     module: `${emoji} ${g.cat.toUpperCase()}`,
     usage: g.usage,
     example: g.example,
-    desc: g.desc,
+    desc: lang === 'id' ? toId(g.desc) : g.desc,
   };
 }
 function panduanButtons(name) {
@@ -272,19 +273,19 @@ function getSession(sender) {
 
 // Objek + cache key + body + butang konteks + view sesi untuk paparan gambar.
 // Return null bila kategori tak wujud (caller guna teks error schema).
-function fiturObj(args) {
+function fiturObj(args, lang) {
   const a = (args || []).map((x) => String(x).trim()).filter(Boolean);
   if (!a.length) {
     return { obj: menuObj(), key: 'menu', body: '.fitur <module> • .panduan <command>', buttons: menuButtons(), view: { kind: 'menu' } };
   }
   if (/^(semua|all|full)$/i.test(a[0])) {
     const p = parseInt(a[1], 10) || 1;
-    return { obj: allObj(p), key: `all-${p}`, body: '.fitur semua <page> • .fitur', buttons: allButtons(p), view: { kind: 'all', page: p } };
+    return { obj: allObj(p), key: `all-${p}`, body: '.fitur semua <page> • .fitur', buttons: allButtons(p, lang), view: { kind: 'all', page: p } };
   }
   const cat = resolveCategory(a[0]);
   if (!cat) return null;
   const p = parseInt(a[1], 10) || 1;
-  return { obj: categoryObj(cat, p), key: `cat-${cat}-${p}`, body: `.fitur ${cat.toLowerCase()} <page> • .fitur`, buttons: categoryButtons(cat, p), view: { kind: 'category', cat, page: p } };
+  return { obj: categoryObj(cat, p), key: `cat-${cat}-${p}`, body: `.fitur ${cat.toLowerCase()} <page> • .fitur`, buttons: categoryButtons(cat, p, lang), view: { kind: 'category', cat, page: p } };
 }
 
 function helpObj(prefix) {

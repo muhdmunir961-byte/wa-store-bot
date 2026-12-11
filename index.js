@@ -30,7 +30,8 @@ const CATALOG = require('./command-catalog');
 const X1 = require('./extras');
 const X2 = require('./extras2');
 const customAi = require('./custom-ai');
-const LM = require('./lang-memory'); // bahasa + both memory + reply-to-AI tracking
+const LM = require('./lang-memory');
+const { toId } = require('./i18n'); // bahasa + both memory + reply-to-AI tracking
 const SESS = require('./sessions'); // sesi per person — taip nombor/nama saja pun sambung sesi
 const MUSE_BRIDGE = process.env.MUSE_BRIDGE !== 'false'; // default ON: .ai dijawab Muse (merlyn) via queue bridge
 // Anti-crash: Baileys 6.x lempar unhandledRejection bila server WA balas 500
@@ -542,7 +543,7 @@ async function start() {
       const B = require('./buttons');
       const cat = CM.resolveCategory(String(listResp).slice(4));
       if (cat) {
-        const fo = CM.fiturObj([cat]);
+        const fo = CM.fiturObj([cat], LM.getGroupLang(from));
         CM.setSession(sender, fo.view);
         try {
           const img = await require('./schema-image').renderSchemaImage(fo.obj, fo.key);
@@ -558,7 +559,7 @@ async function start() {
       const CM = require('./catalog-menu');
       const B = require('./buttons');
       const name = String(listResp).slice(4);
-      const obj = CM.panduanObj(name);
+      const obj = CM.panduanObj(name, LM.getGroupLang(from));
       if (obj) {
         try {
           const img = await require('./schema-image').renderSchemaImage(obj, `panduan-${name}`);
@@ -597,17 +598,17 @@ async function start() {
         await sock.sendMessage(from, { text: CM.schema({ music: 'ready', input: '.play <nama lagu>', example: '.play oliviarodrigo the cure' }) }, { quoted: msg });
         return;
       }
-      if (btnId === 'fitur-semua') { await sendSchemaImage(CM.fiturObj(['semua']), CM.allText(1)); return; }
-      if (btnId === 'fitur-menu') { await sendSchemaImage(CM.fiturObj([]), CM.menuText()); return; }
+      if (btnId === 'fitur-semua') { await sendSchemaImage(CM.fiturObj(['semua'], LM.getGroupLang(from)), CM.allText(1)); return; }
+      if (btnId === 'fitur-menu') { await sendSchemaImage(CM.fiturObj([], LM.getGroupLang(from)), CM.menuText()); return; }
       if (btnId === 'next') {
         // Page seterusnya ikut sesi orang yang tap (per orang, tak kacau lain).
         const view = CM.getSession(sender);
         if (view && view.kind === 'category') {
-          await sendSchemaImage(CM.fiturObj([view.cat, String(view.page + 1)]), CM.categoryText(view.cat, view.page + 1));
+          await sendSchemaImage(CM.fiturObj([view.cat, String(view.page + 1)], LM.getGroupLang(from)), CM.categoryText(view.cat, view.page + 1));
         } else if (view && view.kind === 'all') {
-          await sendSchemaImage(CM.fiturObj(['semua', String(view.page + 1)]), CM.allText(view.page + 1));
+          await sendSchemaImage(CM.fiturObj(['semua', String(view.page + 1)], LM.getGroupLang(from)), CM.allText(view.page + 1));
         } else {
-          await sendSchemaImage(CM.fiturObj([]), CM.menuText());
+          await sendSchemaImage(CM.fiturObj([], LM.getGroupLang(from)), CM.menuText());
         }
         return;
       }
@@ -644,8 +645,8 @@ async function start() {
       }
       if (btnId.startsWith('cat:')) {
         const cat = CM.resolveCategory(btnId.slice(4));
-        if (cat) await sendSchemaImage(CM.fiturObj([cat]), X.catalogText(btnId.slice(4)));
-        else await sendSchemaImage(CM.fiturObj([]), CM.menuText());
+        if (cat) await sendSchemaImage(CM.fiturObj([cat], LM.getGroupLang(from)), X.catalogText(btnId.slice(4)));
+        else await sendSchemaImage(CM.fiturObj([], LM.getGroupLang(from)), CM.menuText());
         return;
       }
     }
@@ -714,8 +715,8 @@ async function start() {
           const t = text.trim().toLowerCase();
           let fo = null;
           if (/^(next|lagi|more|seterusnya)$/.test(t)) {
-            if (view.kind === 'category') fo = CM.fiturObj([view.cat, String(view.page + 1)]);
-            else if (view.kind === 'all') fo = CM.fiturObj(['semua', String(view.page + 1)]);
+            if (view.kind === 'category') fo = CM.fiturObj([view.cat, String(view.page + 1)], LM.getGroupLang(from));
+            else if (view.kind === 'all') fo = CM.fiturObj(['semua', String(view.page + 1)], LM.getGroupLang(from));
           } else if (/^\d{1,2}$/.test(t) && CM.resolveCategory(t)) {
             fo = CM.fiturObj([t]);
           } else if (/^[a-z]+$/.test(t) && CM.resolveCategory(t)) {
@@ -740,7 +741,9 @@ async function start() {
 
     const [cmdRaw, ...args] = text.slice(config.prefix.length).trim().split(/\s+/);
     const cmd = (cmdRaw || '').toLowerCase();
-    const reply = (t) => sock.sendMessage(from, { text: t }, { quoted: msg });
+    const reply = (t) => sock.sendMessage(from, {
+      text: (LM.getGroupLangForce(from) && LM.getGroupLang(from) === 'id') ? toId(t) : t,
+    }, { quoted: msg });
     X.bumpStats(cmd);
 
     try {
