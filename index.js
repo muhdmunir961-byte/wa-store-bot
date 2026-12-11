@@ -692,6 +692,33 @@ async function start() {
         }
         return;
       }
+      if (btnId.startsWith('opt:')) {
+        const choice = btnId.slice(4).trim();
+        if (choice && MUSE_BRIDGE) {
+          await reactTo(sock, msg, '🔮');
+          const oLang = LM.getGroupLangForce(from) ? LM.getGroupLang(from) : LM.detectLang(choice, LM.getGroupLang(from));
+          const prog = await startProgress(sock, from, msg, oLang);
+          const qid = await museBridge.enqueue(`${LM.LANG_LINE[oLang]}\nSoalan: ${choice}`, from, sender);
+          const ans = await museBridge.waitForAnswer(qid, 240000);
+          if (ans) await deliverBridgeAnswer(sock, from, msg, ans);
+          await prog.done(!!ans);
+          await reactTo(sock, msg, '✨');
+        }
+        return;
+      }
+      if (btnId.startsWith('cmd:')) {
+        const name = btnId.slice(4);
+        const obj = CM.panduanObj(name, LM.getGroupLang(from));
+        if (obj) {
+          try {
+            const img = await require('./schema-image').renderSchemaImage(obj, `panduan-${name}`);
+            await B.sendImageButtons(sock, from, { imageBuffer: img, text: obj.usage, buttons: CM.panduanButtons(name) }, msg);
+          } catch {
+            await sock.sendMessage(from, { text: CM.schema(obj) }, { quoted: msg });
+          }
+        }
+        return;
+      }
       if (btnId.startsWith('cat:')) {
         const cat = CM.resolveCategory(btnId.slice(4));
         if (cat) await sendSchemaImage(CM.fiturObj([cat], LM.getGroupLang(from)), X.catalogText(btnId.slice(4)));
