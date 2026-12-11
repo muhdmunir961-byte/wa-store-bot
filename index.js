@@ -409,11 +409,15 @@ async function start() {
         try { await B.sendQuickReply(sock, from, { text, buttons: B.MENU_BUTTONS }, msg); }
         catch { await sock.sendMessage(from, { text }, { quoted: msg }); }
       };
-      const sendSchemaImage = async (obj, key, body, fallbackText) => {
+      const sendSchemaImage = async (fo, fallbackText) => {
+        CM.setSession(sender, fo.view);
         try {
-          const img = await require('./schema-image').renderSchemaImage(obj, key);
-          await B.sendImageButtons(sock, from, { imageBuffer: img, text: body, buttons: B.MENU_BUTTONS }, msg);
-        } catch { await sendMenu(fallbackText); }
+          const img = await require('./schema-image').renderSchemaImage(fo.obj, fo.key);
+          await B.sendImageButtons(sock, from, { imageBuffer: img, text: fo.body, buttons: fo.buttons }, msg);
+        } catch {
+          try { await B.sendQuickReply(sock, from, { text: fallbackText, buttons: fo.buttons }, msg); }
+          catch { await sock.sendMessage(from, { text: fallbackText }, { quoted: msg }); }
+        }
       };
       if (btnId === 'start-chat') {
         await sock.sendMessage(from, { text: CM.schema({ ai_chat: 'ready', input: '.ai <soalan>', example: '.ai buatkan pantun kopi', media: 'foto/video + caption .ai baca ni' }) }, { quoted: msg });
@@ -423,12 +427,24 @@ async function start() {
         await sock.sendMessage(from, { text: CM.schema({ music: 'ready', input: '.play <nama lagu>', example: '.play oliviarodrigo the cure' }) }, { quoted: msg });
         return;
       }
-      if (btnId === 'fitur-semua') { await sendSchemaImage(CM.allObj(1), 'all-1', '.fitur semua <page> • .fitur', CM.allText(1)); return; }
-      if (btnId === 'fitur-menu') { await sendSchemaImage(CM.menuObj(), 'menu', '.fitur <module> • .panduan <command>', CM.menuText()); return; }
+      if (btnId === 'fitur-semua') { await sendSchemaImage(CM.fiturObj(['semua']), CM.allText(1)); return; }
+      if (btnId === 'fitur-menu') { await sendSchemaImage(CM.fiturObj([]), CM.menuText()); return; }
+      if (btnId === 'next') {
+        // Page seterusnya ikut sesi orang yang tap (per orang, tak kacau lain).
+        const view = CM.getSession(sender);
+        if (view && view.kind === 'category') {
+          await sendSchemaImage(CM.fiturObj([view.cat, String(view.page + 1)]), CM.categoryText(view.cat, view.page + 1));
+        } else if (view && view.kind === 'all') {
+          await sendSchemaImage(CM.fiturObj(['semua', String(view.page + 1)]), CM.allText(view.page + 1));
+        } else {
+          await sendSchemaImage(CM.fiturObj([]), CM.menuText());
+        }
+        return;
+      }
       if (btnId.startsWith('cat:')) {
         const cat = CM.resolveCategory(btnId.slice(4));
-        if (cat) await sendSchemaImage(CM.categoryObj(cat, 1), `cat-${cat}-1`, `.fitur ${cat.toLowerCase()} <page> • .fitur`, X.catalogText(btnId.slice(4)));
-        else await sendMenu(CM.menuText());
+        if (cat) await sendSchemaImage(CM.fiturObj([cat]), X.catalogText(btnId.slice(4)));
+        else await sendSchemaImage(CM.fiturObj([]), CM.menuText());
         return;
       }
     }
@@ -483,6 +499,38 @@ async function start() {
               : { kind: 'loker', data: { code: s.code } };
             const handled = await X.continueFeature(sock, from, msg, feat, text, { reply: replyFn, sender, senderName: sender, isOwner, imageBuffer: null, imageMime: null, groupName: '' });
             if (handled) return;
+          }
+        }
+      } catch {}
+    }
+    // Sesi katalog per orang: lepas tengok menu/kategori, taip nombor module
+    // / nama module / "next" saja pun sambung — ikut sesi orang tu sendiri.
+    if (!text.startsWith(config.prefix) && text.trim() && groups.isAuthorized(from)) {
+      try {
+        const CM = require('./catalog-menu');
+        const view = CM.getSession(sender);
+        if (view) {
+          const t = text.trim().toLowerCase();
+          let fo = null;
+          if (/^(next|lagi|more|seterusnya)$/.test(t)) {
+            if (view.kind === 'category') fo = CM.fiturObj([view.cat, String(view.page + 1)]);
+            else if (view.kind === 'all') fo = CM.fiturObj(['semua', String(view.page + 1)]);
+          } else if (/^\d{1,2}$/.test(t) && CM.resolveCategory(t)) {
+            fo = CM.fiturObj([t]);
+          } else if (/^[a-z]+$/.test(t) && CM.resolveCategory(t)) {
+            fo = CM.fiturObj([t]);
+          }
+          if (fo) {
+            CM.setSession(sender, fo.view);
+            const B = require('./buttons');
+            try {
+              const img = await require('./schema-image').renderSchemaImage(fo.obj, fo.key);
+              await B.sendImageButtons(sock, from, { imageBuffer: img, text: fo.body, buttons: fo.buttons }, msg);
+            } catch {
+              try { await B.sendQuickReply(sock, from, { text: CM.schema(fo.obj), buttons: fo.buttons }, msg); }
+              catch { await sock.sendMessage(from, { text: CM.schema(fo.obj) }, { quoted: msg }); }
+            }
+            return;
           }
         }
       } catch {}
@@ -625,13 +673,14 @@ async function start() {
       if (cmd === 'help') {
         const B = require('./buttons');
         const CM = require('./catalog-menu');
+        CM.setSession(sender, { kind: 'help' });
         try {
           const img = await require('./schema-image').renderSchemaImage(CM.helpObj(config.prefix), 'help');
-          await B.sendImageButtons(sock, from, { imageBuffer: img, text: '.fitur <module> • .panduan <command>', buttons: B.MENU_BUTTONS }, msg);
+          await B.sendImageButtons(sock, from, { imageBuffer: img, text: '.fitur <module> • .panduan <command>', buttons: CM.helpButtons(config.prefix) }, msg);
           return;
         } catch { /* gambar gagal — fallback bawah */ }
         try {
-          await B.sendQuickReply(sock, from, { text: buildHelpText(), buttons: B.MENU_BUTTONS }, msg);
+          await B.sendQuickReply(sock, from, { text: buildHelpText(), buttons: CM.helpButtons(config.prefix) }, msg);
         } catch {
           await reply(buildHelpText());
         }

@@ -154,19 +154,82 @@ function fiturReply(args) {
   return categoryText(cat, parseInt(a[1], 10) || 1);
 }
 
-// Objek + cache key + body ringkas untuk paparan gambar bewarna.
+// --- Butang ikut konteks paparan (jangan butang sama je) + butang Copy ---
+function plainSchema(obj) {
+  return schema(obj).replace(/^```\n/, '').replace(/\n```$/, '');
+}
+function menuButtons() {
+  return [
+    { id: 'start-chat', displayText: '🤖 Start chatting' },
+    { id: 'fitur-semua', displayText: '📋 Semua Fitur' },
+    { copyText: plainSchema(menuObj()), displayText: '📋 Copy' },
+  ];
+}
+function helpButtons(prefix) {
+  return [
+    { id: 'start-chat', displayText: '🤖 Start chatting' },
+    { id: 'fitur-menu', displayText: '📋 Menu Fitur' },
+    { copyText: plainSchema(helpObj(prefix)), displayText: '📋 Copy' },
+  ];
+}
+function categoryButtons(cat, page) {
+  const cmds = CATALOG.commandsByCat(cat);
+  const totalPages = Math.max(1, Math.ceil(cmds.length / PER_PAGE));
+  const p = Math.max(1, Math.min(totalPages, page || 1));
+  const btns = [];
+  if (p < totalPages) btns.push({ id: 'next', displayText: `➡️ Page ${p + 1}/${totalPages}` });
+  else btns.push({ id: 'start-chat', displayText: '🤖 Start chatting' });
+  btns.push({ id: 'fitur-menu', displayText: '⬅️ Menu' });
+  btns.push({ copyText: plainSchema(categoryObj(cat, p)), displayText: '📋 Copy' });
+  return btns;
+}
+function allButtons(page) {
+  const all = CATALOG.allCommands();
+  const totalPages = Math.ceil(all.length / 30);
+  const p = Math.max(1, Math.min(totalPages, page || 1));
+  const btns = [];
+  if (p < totalPages) btns.push({ id: 'next', displayText: `➡️ Page ${p + 1}/${totalPages}` });
+  else btns.push({ id: 'start-chat', displayText: '🤖 Start chatting' });
+  btns.push({ id: 'fitur-menu', displayText: '⬅️ Menu' });
+  btns.push({ copyText: plainSchema(allObj(p)), displayText: '📋 Copy' });
+  return btns;
+}
+
+// --- Sesi per orang: paparan terakhir setiap user (module + page) ---
+// Butang "next" dan taip nombor saja sambung ikut sesi orang tu sendiri,
+// tak kacau orang lain dalam grup. TTL 10 minit.
+const sessions = new Map();
+const SESSION_TTL_MS = 10 * 60 * 1000;
+function setSession(sender, view) {
+  if (!sender) return;
+  sessions.set(sender, { view, at: Date.now() });
+  if (sessions.size > 500) {
+    const cutoff = Date.now() - SESSION_TTL_MS;
+    for (const [k, v] of sessions) if (v.at < cutoff) sessions.delete(k);
+  }
+}
+function getSession(sender) {
+  const s = sender && sessions.get(sender);
+  if (!s) return null;
+  if (Date.now() - s.at > SESSION_TTL_MS) { sessions.delete(sender); return null; }
+  return s.view;
+}
+
+// Objek + cache key + body + butang konteks + view sesi untuk paparan gambar.
 // Return null bila kategori tak wujud (caller guna teks error schema).
 function fiturObj(args) {
   const a = (args || []).map((x) => String(x).trim()).filter(Boolean);
-  if (!a.length) return { obj: menuObj(), key: 'menu', body: '.fitur <module> • .panduan <command>' };
+  if (!a.length) {
+    return { obj: menuObj(), key: 'menu', body: '.fitur <module> • .panduan <command>', buttons: menuButtons(), view: { kind: 'menu' } };
+  }
   if (/^(semua|all|full)$/i.test(a[0])) {
     const p = parseInt(a[1], 10) || 1;
-    return { obj: allObj(p), key: `all-${p}`, body: '.fitur semua <page> • .fitur' };
+    return { obj: allObj(p), key: `all-${p}`, body: '.fitur semua <page> • .fitur', buttons: allButtons(p), view: { kind: 'all', page: p } };
   }
   const cat = resolveCategory(a[0]);
   if (!cat) return null;
   const p = parseInt(a[1], 10) || 1;
-  return { obj: categoryObj(cat, p), key: `cat-${cat}-${p}`, body: `.fitur ${cat.toLowerCase()} <page> • .fitur` };
+  return { obj: categoryObj(cat, p), key: `cat-${cat}-${p}`, body: `.fitur ${cat.toLowerCase()} <page> • .fitur`, buttons: categoryButtons(cat, p), view: { kind: 'category', cat, page: p } };
 }
 
 function helpObj(prefix) {
@@ -188,4 +251,4 @@ function helpObj(prefix) {
   };
 }
 
-module.exports = { menuText, categoryText, allText, fiturReply, fiturObj, helpObj, resolveCategory, orderedCategories, schema, modulesObj, CAT_COLORS, menuObj, categoryObj, allObj };
+module.exports = { menuText, categoryText, allText, fiturReply, fiturObj, helpObj, menuButtons, helpButtons, categoryButtons, allButtons, setSession, getSession, resolveCategory, orderedCategories, schema, modulesObj, CAT_COLORS, menuObj, categoryObj, allObj };

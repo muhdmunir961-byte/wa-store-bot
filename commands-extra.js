@@ -2149,15 +2149,16 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     const B = require('./buttons');
     const fo = CM.fiturObj(args);
     if (fo) {
+      CM.setSession(sender, fo.view);
       try {
         const img = await require('./schema-image').renderSchemaImage(fo.obj, fo.key);
-        await B.sendImageButtons(sock, from, { imageBuffer: img, text: fo.body, buttons: B.MENU_BUTTONS }, msg);
+        await B.sendImageButtons(sock, from, { imageBuffer: img, text: fo.body, buttons: fo.buttons }, msg);
         return true;
       } catch { /* gambar gagal — fallback bawah */ }
     }
     const text = CM.fiturReply(args);
     try {
-      await B.sendQuickReply(sock, from, { text, buttons: B.MENU_BUTTONS }, msg);
+      await B.sendQuickReply(sock, from, { text, buttons: fo ? fo.buttons : B.MENU_BUTTONS }, msg);
       return true;
     } catch { /* butang gagal — teks biasa */ }
     await reply(text);

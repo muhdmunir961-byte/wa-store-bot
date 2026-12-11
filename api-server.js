@@ -88,11 +88,11 @@ function createServer() {
         if (Array.isArray(b.fitur) || b.help) {
           const CM = require('./catalog-menu');
           const fo = b.help
-            ? { obj: CM.helpObj('.'), key: 'help', body: '.fitur <module> • .panduan <command>' }
+            ? { obj: CM.helpObj('.'), key: 'help', body: '.fitur <module> • .panduan <command>', buttons: CM.helpButtons('.') }
             : CM.fiturObj(b.fitur);
           if (!fo) return sendJson(res, 400, { ok: false, error: 'module tak jumpa' });
           const img = await require('./schema-image').renderSchemaImage(fo.obj, fo.key);
-          await kirimButang(b.target, b.message || fo.body, b.buttons, b.footer, { imageBuffer: img });
+          await kirimButang(b.target, b.message || fo.body, b.buttons || fo.buttons, b.footer, { imageBuffer: img });
           return sendJson(res, 200, { ok: true });
         }
         if (!b.message) return sendJson(res, 400, { ok: false, error: 'perlukan target + message' });
