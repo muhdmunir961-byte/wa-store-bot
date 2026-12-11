@@ -1149,6 +1149,14 @@ async function start() {
             const buf = photo.buffer; const mime = photo.mime || 'image/jpeg';
             if (!buf || buf.length > 5 * 1024 * 1024) { await reply('Foto terlalu besar / gagal download. Cuba foto bawah 5MB.'); return; }
             lastImage.set(from, { buffer: buf, mime, at: Date.now() });
+            // Reply sticker + ".ai jadiin image" — terus hantar gambar PNG.
+            if (photo.source === 'sticker' && /jadiin|jadikan|jadi|convert|tukar/i.test(question) && /image|gambar|foto|png|jpg/i.test(question)) {
+              const sharp = require('sharp');
+              const png = await sharp(buf).png().toBuffer();
+              await sock.sendMessage(from, { image: png, caption: 'sticker → image ✅' }, { quoted: msg });
+              await reactTo(sock, msg, '✨');
+              return;
+            }
             const sentB = await bridgeVision([buf], question);
             if (sentB) {
               try { LM.recordAiExchange(from, sender, question, '(baca foto via merlyn)'); } catch {}

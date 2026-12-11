@@ -32,6 +32,13 @@ function buildQuotedMessage(from, ctxInfo, imageMessage) {
   };
 }
 
+function unwrapQuotedSticker(quotedMessage) {
+  if (!quotedMessage || typeof quotedMessage !== 'object') return null;
+  return quotedMessage.stickerMessage
+    || quotedMessage.ephemeralMessage?.message?.stickerMessage
+    || null;
+}
+
 const WANTS_PHOTO = /foto|gambar|baca ni|baca foto|foto ni|foto tadi|gambar ni/i;
 
 // Tentukan foto mana yang .ai patut baca, ikut prioriti:
@@ -45,9 +52,10 @@ const WANTS_PHOTO = /foto|gambar|baca ni|baca foto|foto ni|foto tadi|gambar ni/i
 // jangan jawab dari konteks teks saja (nanti jawapan salah macam bug ni).
 async function resolveAiPhoto({ msg, imageMsg, quotedMessage, ctxInfo, from, cached, question, downloadMediaMessage }) {
   const quotedImg = unwrapQuotedImage(quotedMessage);
+  const quotedSticker = unwrapQuotedSticker(quotedMessage);
   const wantsPhoto = WANTS_PHOTO.test(question || '');
   const hasCached = !!(cached && wantsPhoto && Date.now() - cached.at < 10 * 60 * 1000);
-  if (!imageMsg && !quotedImg && !hasCached) return null;
+  if (!imageMsg && !quotedImg && !quotedSticker && !hasCached) return null;
   const logOpt = { logger: pino({ level: 'silent' }) };
   if (imageMsg) {
     const buf = await downloadMediaMessage(msg, 'buffer', {}, logOpt);
@@ -65,7 +73,22 @@ async function resolveAiPhoto({ msg, imageMsg, quotedMessage, ctxInfo, from, cac
     }
     return { buffer: buf, mime: quotedImg.mimetype || 'image/jpeg', source: 'quoted' };
   }
+  if (quotedSticker) {
+    let buf;
+    try {
+      buf = await downloadMediaMessage(
+        { key: { remoteJid: from, id: ctxInfo?.stanzaId, participant: ctxInfo?.participant },
+          message: { stickerMessage: quotedSticker } },
+        'buffer', {}, logOpt);
+    } catch (e) {
+      const err = new Error('quoted sticker tak boleh download: ' + (e?.message || e));
+      err.code = 'QUOTED_EXPIRED';
+      err.cause = e;
+      throw err;
+    }
+    return { buffer: buf, mime: quotedSticker.mimetype || 'image/webp', source: 'sticker' };
+  }
   return { buffer: cached.buffer, mime: cached.mime || 'image/jpeg', source: 'cached' };
 }
 
-module.exports = { unwrapQuotedImage, buildQuotedMessage, resolveAiPhoto };
+module.exports = { unwrapQuotedImage, unwrapQuotedSticker, buildQuotedMessage, resolveAiPhoto };
