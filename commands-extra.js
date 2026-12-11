@@ -235,15 +235,10 @@ async function sendCatalog(sock, from, msg) {
   }
 }
 function catalogText(cat) {
-  const map = {
-    lagu: '.play <lagu> | .yt <lagu> | .lirik <lagu> | .top | .top indo | .karaoke <lagu> | .tebak lagu',
-    game: '.game teka nombor | .teka <nombor> | .math | .jawab <jawapan> | .tebak <kategori> | .truth | .dare | .flip | .dadu',
-    tools: '.kira <kiraan> | .qr <teks> | .short <link> | .translate <teks> | .cuaca <bandar> | .kurs <matawang> | .crypto <coin> | .tts <teks>',
-    student: '.humanize <teks> | .tulis <teks> | .ringkas <teks> | .tugasan <apa> <tarikh> | .tugasan saya | .jadual saya | .nota saya | .ejaan <teks>',
-    bisnes: '.bisnes <produk> <harga> | .produk saya | .invoice <nama> <item> <harga> | .meet <tajuk> <tarikh> <masa>',
-    indo: '.lagu indo | .top indo | .nama indo | .tebak buah | .cuaca indo <kota> | .jadwal sholat <kota> | .fakta | .resep <makanan>',
-  };
-  return map[cat] || Object.values(map).join('\n\n');
+  // Data sebenar dari command-catalog, split ikut kategori — bukan dump semua.
+  const CM = require('./catalog-menu');
+  const resolved = CM.resolveCategory(cat);
+  return resolved ? CM.categoryText(resolved, 1) : CM.menuText();
 }
 
 // ---------- helpers ----------
@@ -2147,10 +2142,9 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     return true;
   }
 
-  // ===== .fitur (300-command registry) =====
+  // ===== .fitur — katalog SPLIT ikut kategori (menu dulu, bukan full dump) =====
   if (cmd === 'fitur' || cmd === 'features') {
-    const page = parseInt(args[0], 10) || 1;
-    await reply(fiturPage(page));
+    await reply(require('./catalog-menu').fiturReply(args));
     return true;
   }
 

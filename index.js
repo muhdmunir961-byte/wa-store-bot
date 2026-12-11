@@ -155,62 +155,19 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
   }
 }
 
-const HELP_TEXT = `${config.botName}
-prefix: ${config.prefix} - bot open, semua orang boleh guna
+// .help — ringkas: command teras + menu kategori. Bukan dump full semua
+// (Munn 2026-12-11: split ikut katalog, biar tersusun).
+function buildHelpText() {
+  return `${config.botName} — prefix ${config.prefix}, semua orang boleh guna
 
-arahan:
-${config.prefix}help - tunjuk menu ini
-${config.prefix}ping - test bot hidup ke tak
-${config.prefix}katalog - katalog fitur grup (bukan jualan)
-${config.prefix}bahasa [ms|id|en] - bahasa default grup (taip .bahasa saja untuk tengok)
-${config.prefix}scarp <url> - scrape semua (tajuk, harga & deskripsi)
-${config.prefix}scarp <url> <target> - scrape target saja
-${config.prefix}scarp <url> <target> dynamic - guna browser (untuk web JS berat)
-${config.prefix}cari <soalan> - carian Google (SerpApi)
-${config.prefix}berita <topik> - Google News (SerpApi)
-${config.prefix}play <lagu> - main lagu penuh terus dalam WA (audio, max 50MB)
-  contoh: ${config.prefix}play oliviarodrigo the cure
-  alias: ${config.prefix}yt <lagu> - sama macam .play
-  nota: download YouTube boleh langgar ToS — guna atas risiko sendiri
-${config.prefix}ai <soalan> - AI full control: boleh jawab, boleh scrape sendiri bila perlu
-  contoh: ${config.prefix}ai berapa harga di https://example.com/produk/123 ?
-  foto: hantar foto dengan caption ${config.prefix}ai baca foto ni - AI akan baca foto tu
-  reply: reply mesej jawapan AI untuk follow-up (tak perlu taip .ai lagi)
-  bahasa: AI jawab ikut bahasa soalan (BM / Indonesia / English) atau .bahasa grup
-${config.prefix}sites - senarai website yang dah dikonfigurasi
-${config.prefix}menu - menu grup AI
-${config.prefix}auth - owner authorize grup ni (auto-detect nama grup)
-${config.prefix}unauth - owner buang authorization grup ni
-${config.prefix}groups - senarai grup authorized (owner saja)
-${config.prefix}id - tunjuk JID kau / grup / bot (copy paste kat owner untuk sync)
-${config.prefix}fitur [n] - senarai semua 300 fitur (taip .fitur 2, .fitur 3...)
-${config.prefix}catalog - katalog butang: Lagu / Game / Tools / Student / Bisnes / Indo
+.ai <soalan> — tanya AI apa saja (foto/video: caption .ai ...)
+.play <lagu> — lagu penuh audio + video terus dalam WA
+.template — template teks siap copy-paste
+.panduan <command> — cara guna mana-mana command
+.ping — test bot hidup
 
-lagu: ${config.prefix}lirik <lagu> | ${config.prefix}top | ${config.prefix}top indo | ${config.prefix}karaoke <lagu> | ${config.prefix}queue | ${config.prefix}sound <nama>
-musik: ${config.prefix}gitar <lagu> | ${config.prefix}gitar chord <nama> | ${config.prefix}gitar scale <nama> [root] | ${config.prefix}tab <lagu> | ${config.prefix}tuning | ${config.prefix}capo [fret]
-game: ${config.prefix}game teka nombor | ${config.prefix}teka <nombor> | ${config.prefix}game snake | ${config.prefix}math | ${config.prefix}jawab <jawapan> | ${config.prefix}tebak <kategori> | ${config.prefix}tebak lagu | ${config.prefix}truth | ${config.prefix}dare
-tools: ${config.prefix}kira <kiraan> | ${config.prefix}qr <teks> | ${config.prefix}short <link> | ${config.prefix}translate <teks> | ${config.prefix}cuaca <bandar> | ${config.prefix}kurs USD | ${config.prefix}crypto btc | ${config.prefix}emas | ${config.prefix}tts <teks> | ${config.prefix}movie <tajuk> | ${config.prefix}anime <tajuk> | ${config.prefix}meme | ${config.prefix}wallpaper
-info: ${config.prefix}jadual [bandar] | ${config.prefix}horoskop <zodiak> | ${config.prefix}joke | ${config.prefix}quote | ${config.prefix}waktu | ${config.prefix}stats | ${config.prefix}berita | ${config.prefix}resep <makanan> | ${config.prefix}fakta
-fun: ${config.prefix}random 1-100 | ${config.prefix}pilih a | b | ${config.prefix}flip | ${config.prefix}dadu | ${config.prefix}nama | ${config.prefix}pantun | ${config.prefix}doa | ${config.prefix}zikir | ${config.prefix}siapa <nama> | ${config.prefix}rate <nama> | ${config.prefix}salam
-student: ${config.prefix}humanize <teks> | ${config.prefix}tulis <teks> | ${config.prefix}ringkas <teks> | ${config.prefix}tugasan <apa> <tarikh> | ${config.prefix}tugasan saya | ${config.prefix}jadual saya | ${config.prefix}nota saya | ${config.prefix}ejaan <teks> | ${config.prefix}beasiswa [nama] | ${config.prefix}docx <tajuk> | <isi>
-kerjaya: ${config.prefix}loker [keyword] [kota] | ${config.prefix}loker admin Jakarta | ${config.prefix}loker detail <nombor>
-bisnes: ${config.prefix}bisnes <produk> <harga> | ${config.prefix}produk saya | ${config.prefix}invoice <nama> <item> <harga> | ${config.prefix}meet <tajuk> <tarikh> <masa>
-indo: ${config.prefix}lagu indo | ${config.prefix}nama indo | ${config.prefix}cuaca indo <kota> | ${config.prefix}jadwal sholat <kota>
-grup: ${config.prefix}simpan <teks> | ${config.prefix}ingat | ${config.prefix}reminder 10m <apa> | ${config.prefix}poll <soalan> | <pilihan> | ${config.prefix}afk <sebab> | ${config.prefix}back | ${config.prefix}tagall (owner) | ${config.prefix}hidetag (owner) | ${config.prefix}sesi | ${config.prefix}join <kod>
-ai: ${config.prefix}ai status | ${config.prefix}ai cara guna <command> | ${config.prefix}panduan <command> | ${config.prefix}setai <url> <key> (owner) | ${config.prefix}pilihai <nombor> (owner) | ${config.prefix}hapusai (owner) | ${config.prefix}autoupdate on/off (owner)
-
-reply untuk sambung: reply mesej hasil bot (beasiswa / loker / quiz / docx template) dengan teks biasa — bot sambung fitur tu. Sesi per person, tapi kawan boleh join dengan ${config.prefix}join <kod>.
-
-target boleh jadi:
-semua, tajuk, harga, deskripsi, stok, gambar
-atau CSS selector, contoh: .product-price
-
-contoh:
-${config.prefix}scarp https://example.com/produk/123
-${config.prefix}scarp https://example.com/produk/123 harga
-${config.prefix}scarp https://example.com/produk/123 .product-price
-${config.prefix}scarp https://example.com/produk/123 harga dynamic
-`;
+${require('./catalog-menu').menuText()}`;
+}
 
 // Katalog FITUR grup AI — dari templates.js (tpl.katalog). BUKAN jualan:
 // grup ni AI-auto saja, topup/jualan adalah track berasingan (bot store lain).
@@ -629,8 +586,8 @@ async function start() {
       if (cmd === 'catalog') {
         const ok = await X.sendCatalog(sock, from, msg);
         if (!ok) {
-          const cats = ['lagu', 'game', 'tools', 'student', 'bisnes', 'indo'];
-          await reply('📖 Katalog Merlyn:\n\n' + cats.map((c) => `— ${c.toUpperCase()} —\n${X.catalogText(c)}`).join('\n\n'));
+          // Fallback: menu kategori saja — jangan terpampang full semua.
+          await reply(require('./catalog-menu').menuText());
         }
         return;
       }
@@ -641,7 +598,7 @@ async function start() {
       }
 
       if (cmd === 'help') {
-        await reply(HELP_TEXT);
+        await reply(buildHelpText());
         return;
       }
 
