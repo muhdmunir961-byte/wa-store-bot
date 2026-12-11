@@ -5,13 +5,16 @@
 // .fitur semua [page] — senarai penuh (flat, berpaging).
 const CATALOG = require('./command-catalog');
 
-// Emoji = warna kategori (WA teks takde color formatting — Munn nak bewarna).
+// Emoji + hex = warna kategori. Teks WA takde color formatting, jadi warna
+// teks sebenar render sebagai gambar (schema-image.js) — Munn nak bewarna.
 const CAT_ORDER = [
-  ['AI', '🟣'], ['Lagu', '🟢'], ['Musik', '🟡'], ['Games', '🔴'],
-  ['Tools', '🔵'], ['Info', '⚪'], ['Fun', '🟠'], ['Student', '🟪'],
-  ['Kerjaya', '🟩'], ['Bisnes', '🟧'], ['Indo', '🟥'], ['Group', '🟦'],
-  ['Umum', '⬛'], ['Store', '🟫'],
+  ['AI', '🟣', '#c792ea'], ['Lagu', '🟢', '#7ee787'], ['Musik', '🟡', '#ffd866'],
+  ['Games', '🔴', '#ff7b72'], ['Tools', '🔵', '#79c0ff'], ['Info', '⚪', '#e6edf3'],
+  ['Fun', '🟠', '#ffa657'], ['Student', '🟪', '#d2a8ff'], ['Kerjaya', '🟩', '#56d364'],
+  ['Bisnes', '🟧', '#f0883e'], ['Indo', '🟥', '#ff6b6b'], ['Group', '🟦', '#58a6ff'],
+  ['Umum', '⬛', '#8b949e'], ['Store', '🟫', '#d2996b'],
 ];
+const CAT_COLORS = Object.fromEntries(CAT_ORDER.map(([cat, , hex]) => [cat.toUpperCase(), hex]));
 
 const ALIASES = {
   ai: 'AI', lagu: 'Lagu', musik: 'Musik', music: 'Musik', gitar: 'Musik',
@@ -69,18 +72,19 @@ function modulesObj() {
   return modules;
 }
 
-function menuText() {
+function menuObj() {
   const cats = orderedCategories();
   const total = cats.reduce((s, c) => s + c.count, 0);
-  return schema({
+  return {
     system: 'MERLYN AI',
     status: 'online 🟢',
     commands: total,
     modules: modulesObj(),
     input: '.fitur <module>',
     help: '.panduan <command>',
-  });
+  };
 }
+function menuText() { return schema(menuObj()); }
 
 function resolveCategory(input) {
   const t = String(input || '').trim().toLowerCase();
@@ -97,7 +101,7 @@ function resolveCategory(input) {
 }
 
 const PER_PAGE = 25;
-function categoryText(cat, page) {
+function categoryObj(cat, page) {
   const cmds = CATALOG.commandsByCat(cat);
   const totalPages = Math.max(1, Math.ceil(cmds.length / PER_PAGE));
   const p = Math.max(1, Math.min(totalPages, page || 1));
@@ -112,11 +116,12 @@ function categoryText(cat, page) {
   if (p < totalPages) obj.next = `.fitur ${cat.toLowerCase()} ${p + 1}`;
   obj.back = '.fitur';
   obj.help = '.panduan <command>';
-  return schema(obj);
+  return obj;
 }
+function categoryText(cat, page) { return schema(categoryObj(cat, page)); }
 
 // Senarai penuh (flat semua command, berpaging 30).
-function allText(page) {
+function allObj(page) {
   const per = 30;
   const all = CATALOG.allCommands().slice().sort((a, b) => a.name.localeCompare(b.name));
   const totalPages = Math.ceil(all.length / per);
@@ -129,8 +134,9 @@ function allText(page) {
   };
   if (p < totalPages) obj.next = `.fitur semua ${p + 1}`;
   obj.back = '.fitur';
-  return schema(obj);
+  return obj;
 }
+function allText(page) { return schema(allObj(page)); }
 
 // Router .fitur: [] -> menu | [semua, page?] -> flat | [nombor|kategori, page?] -> kategori
 function fiturReply(args) {
@@ -148,4 +154,38 @@ function fiturReply(args) {
   return categoryText(cat, parseInt(a[1], 10) || 1);
 }
 
-module.exports = { menuText, categoryText, allText, fiturReply, resolveCategory, orderedCategories, schema, modulesObj };
+// Objek + cache key + body ringkas untuk paparan gambar bewarna.
+// Return null bila kategori tak wujud (caller guna teks error schema).
+function fiturObj(args) {
+  const a = (args || []).map((x) => String(x).trim()).filter(Boolean);
+  if (!a.length) return { obj: menuObj(), key: 'menu', body: '.fitur <module> • .panduan <command>' };
+  if (/^(semua|all|full)$/i.test(a[0])) {
+    const p = parseInt(a[1], 10) || 1;
+    return { obj: allObj(p), key: `all-${p}`, body: '.fitur semua <page> • .fitur' };
+  }
+  const cat = resolveCategory(a[0]);
+  if (!cat) return null;
+  const p = parseInt(a[1], 10) || 1;
+  return { obj: categoryObj(cat, p), key: `cat-${cat}-${p}`, body: `.fitur ${cat.toLowerCase()} <page> • .fitur` };
+}
+
+function helpObj(prefix) {
+  const total = orderedCategories().reduce((s, c) => s + c.count, 0);
+  return {
+    system: 'MERLYN AI',
+    status: 'online 🟢',
+    prefix,
+    core: {
+      '.ai': 'tanya apa saja (foto/video: caption .ai ...)',
+      '.play': 'lagu penuh audio + video',
+      '.template': 'template teks copy-paste',
+      '.panduan': 'cara guna command',
+      '.ping': 'test bot hidup',
+    },
+    commands: total,
+    modules: modulesObj(),
+    input: '.fitur <module>',
+  };
+}
+
+module.exports = { menuText, categoryText, allText, fiturReply, fiturObj, helpObj, resolveCategory, orderedCategories, schema, modulesObj, CAT_COLORS, menuObj, categoryObj, allObj };

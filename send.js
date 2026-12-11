@@ -102,13 +102,18 @@ async function kirimViaApi(target, pesan) {
 }
 
 // Hantar teks + butang quick-reply (Start chatting dll) — buttons.js.
-async function kirimButang(target, text, buttons, footer) {
-  if (!text || !String(text).trim()) throw new Error('text kosong');
+// opts.imageBuffer: gambar header bewarna (schema-image) kalau ada.
+async function kirimButang(target, text, buttons, footer, opts = {}) {
   const B = require('./buttons');
+  const btns = buttons && buttons.length ? buttons : B.MENU_BUTTONS;
+  if (opts.imageBuffer) {
+    return B.sendImageButtons(getSock(), checkTarget(target), {
+      imageBuffer: opts.imageBuffer, text: String(text || ''), footer, buttons: btns,
+    });
+  }
+  if (!text || !String(text).trim()) throw new Error('text kosong');
   return B.sendQuickReply(getSock(), checkTarget(target), {
-    text: String(text),
-    footer,
-    buttons: buttons && buttons.length ? buttons : B.MENU_BUTTONS,
+    text: String(text), footer, buttons: btns,
   });
 }
 

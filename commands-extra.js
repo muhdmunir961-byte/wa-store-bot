@@ -2142,19 +2142,24 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     return true;
   }
 
-  // ===== .fitur — katalog SPLIT ikut kategori (menu dulu, bukan full dump) =====
-  // Menu + paparan kategori ada butang quick-reply bawah mesej (Start chatting dll).
+  // ===== .fitur — katalog SPLIT ikut kategori, JSON schema bewarna (gambar)
+  // + butang quick-reply. Fallback: teks schema + butang, lepas tu teks biasa.
   if (cmd === 'fitur' || cmd === 'features') {
     const CM = require('./catalog-menu');
-    const text = CM.fiturReply(args);
-    const isAll = /^(semua|all|full)$/i.test(args[0] || '');
-    if (!isAll) {
+    const B = require('./buttons');
+    const fo = CM.fiturObj(args);
+    if (fo) {
       try {
-        const B = require('./buttons');
-        await B.sendQuickReply(sock, from, { text, buttons: B.MENU_BUTTONS }, msg);
+        const img = await require('./schema-image').renderSchemaImage(fo.obj, fo.key);
+        await B.sendImageButtons(sock, from, { imageBuffer: img, text: fo.body, buttons: B.MENU_BUTTONS }, msg);
         return true;
-      } catch { /* butang gagal — fallback teks biasa bawah */ }
+      } catch { /* gambar gagal — fallback bawah */ }
     }
+    const text = CM.fiturReply(args);
+    try {
+      await B.sendQuickReply(sock, from, { text, buttons: B.MENU_BUTTONS }, msg);
+      return true;
+    } catch { /* butang gagal — teks biasa */ }
     await reply(text);
     return true;
   }

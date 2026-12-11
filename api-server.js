@@ -83,7 +83,19 @@ function createServer() {
         return sendJson(res, 200, { ok: true });
       }
       if (url.pathname === '/send-buttons') {
-        if (!b.target || !b.message) return sendJson(res, 400, { ok: false, error: 'perlukan target + message' });
+        if (!b.target) return sendJson(res, 400, { ok: false, error: 'perlukan target' });
+        // {fitur:[args]} / {help:true} — render gambar JSON schema bewarna.
+        if (Array.isArray(b.fitur) || b.help) {
+          const CM = require('./catalog-menu');
+          const fo = b.help
+            ? { obj: CM.helpObj('.'), key: 'help', body: '.fitur <module> • .panduan <command>' }
+            : CM.fiturObj(b.fitur);
+          if (!fo) return sendJson(res, 400, { ok: false, error: 'module tak jumpa' });
+          const img = await require('./schema-image').renderSchemaImage(fo.obj, fo.key);
+          await kirimButang(b.target, b.message || fo.body, b.buttons, b.footer, { imageBuffer: img });
+          return sendJson(res, 200, { ok: true });
+        }
+        if (!b.message) return sendJson(res, 400, { ok: false, error: 'perlukan target + message' });
         await kirimButang(b.target, b.message, b.buttons, b.footer);
         return sendJson(res, 200, { ok: true });
       }

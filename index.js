@@ -159,22 +159,7 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
 // (Munn 2026-12-11: split ikut katalog, biar tersusun).
 function buildHelpText() {
   const CM = require('./catalog-menu');
-  const total = CM.orderedCategories().reduce((s, c) => s + c.count, 0);
-  return CM.schema({
-    system: 'MERLYN AI',
-    status: 'online 🟢',
-    prefix: config.prefix,
-    core: {
-      '.ai': 'tanya apa saja (foto/video: caption .ai ...)',
-      '.play': 'lagu penuh audio + video',
-      '.template': 'template teks copy-paste',
-      '.panduan': 'cara guna command',
-      '.ping': 'test bot hidup',
-    },
-    commands: total,
-    modules: CM.modulesObj(),
-    input: '.fitur <module>',
-  });
+  return CM.schema(CM.helpObj(config.prefix));
 }
 
 // Katalog FITUR grup AI — dari templates.js (tpl.katalog). BUKAN jualan:
@@ -424,6 +409,12 @@ async function start() {
         try { await B.sendQuickReply(sock, from, { text, buttons: B.MENU_BUTTONS }, msg); }
         catch { await sock.sendMessage(from, { text }, { quoted: msg }); }
       };
+      const sendSchemaImage = async (obj, key, body, fallbackText) => {
+        try {
+          const img = await require('./schema-image').renderSchemaImage(obj, key);
+          await B.sendImageButtons(sock, from, { imageBuffer: img, text: body, buttons: B.MENU_BUTTONS }, msg);
+        } catch { await sendMenu(fallbackText); }
+      };
       if (btnId === 'start-chat') {
         await sock.sendMessage(from, { text: CM.schema({ ai_chat: 'ready', input: '.ai <soalan>', example: '.ai buatkan pantun kopi', media: 'foto/video + caption .ai baca ni' }) }, { quoted: msg });
         return;
@@ -432,9 +423,14 @@ async function start() {
         await sock.sendMessage(from, { text: CM.schema({ music: 'ready', input: '.play <nama lagu>', example: '.play oliviarodrigo the cure' }) }, { quoted: msg });
         return;
       }
-      if (btnId === 'fitur-semua') { await sock.sendMessage(from, { text: CM.allText(1) }, { quoted: msg }); return; }
-      if (btnId === 'fitur-menu') { await sendMenu(CM.menuText()); return; }
-      if (btnId.startsWith('cat:')) { await sendMenu(X.catalogText(btnId.slice(4))); return; }
+      if (btnId === 'fitur-semua') { await sendSchemaImage(CM.allObj(1), 'all-1', '.fitur semua <page> • .fitur', CM.allText(1)); return; }
+      if (btnId === 'fitur-menu') { await sendSchemaImage(CM.menuObj(), 'menu', '.fitur <module> • .panduan <command>', CM.menuText()); return; }
+      if (btnId.startsWith('cat:')) {
+        const cat = CM.resolveCategory(btnId.slice(4));
+        if (cat) await sendSchemaImage(CM.categoryObj(cat, 1), `cat-${cat}-1`, `.fitur ${cat.toLowerCase()} <page> • .fitur`, X.catalogText(btnId.slice(4)));
+        else await sendMenu(CM.menuText());
+        return;
+      }
     }
     // AFK: sender balik -> clear; orang tag user AFK -> beritahu
     {
@@ -627,8 +623,14 @@ async function start() {
       }
 
       if (cmd === 'help') {
+        const B = require('./buttons');
+        const CM = require('./catalog-menu');
         try {
-          const B = require('./buttons');
+          const img = await require('./schema-image').renderSchemaImage(CM.helpObj(config.prefix), 'help');
+          await B.sendImageButtons(sock, from, { imageBuffer: img, text: '.fitur <module> • .panduan <command>', buttons: B.MENU_BUTTONS }, msg);
+          return;
+        } catch { /* gambar gagal — fallback bawah */ }
+        try {
           await B.sendQuickReply(sock, from, { text: buildHelpText(), buttons: B.MENU_BUTTONS }, msg);
         } catch {
           await reply(buildHelpText());
