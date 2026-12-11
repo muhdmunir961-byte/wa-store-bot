@@ -50,6 +50,39 @@ async function reactTo(sock, msg, emoji) {
   try { await sock.sendMessage(msg.key.remoteJid, { react: { text: emoji, key: msg.key } }); } catch {}
 }
 
+// Mesej progress yang di-edit ikut peratus (Munn 2026-12-11: "proses pun
+// ada, like react 10% dll") — satu mesej saja, edit 10% -> 90% -> siap.
+function progressBar(pct) {
+  const filled = Math.round(pct / 10);
+  return '▓'.repeat(filled) + '░'.repeat(10 - filled);
+}
+async function startProgress(sock, from, msg) {
+  let sent = null;
+  try {
+    sent = await sock.sendMessage(from, { text: `🔮 merlyn tengah buat...\n${progressBar(10)} 10%` }, { quoted: msg });
+  } catch {}
+  let pct = 10;
+  const timer = setInterval(async () => {
+    if (!sent || pct >= 90) return;
+    pct = Math.min(90, pct + 20);
+    try {
+      await sock.sendMessage(from, { text: `🔮 merlyn tengah buat...\n${progressBar(pct)} ${pct}%`, edit: sent.key });
+    } catch {}
+  }, 8000);
+  return {
+    async done(ok = true) {
+      clearInterval(timer);
+      if (!sent) return;
+      try {
+        await sock.sendMessage(from, {
+          text: ok ? `✨ siap\n${progressBar(100)} 100%` : 'merlyn lambat sikit, cuba fallback AI...',
+          edit: sent.key,
+        });
+      } catch {}
+    },
+  };
+}
+
 async function deliverBridgeAnswer(sock, from, msg, ans) {
   if (!ans) return false;
   const text = ans.text || ans.caption || '';
@@ -1062,16 +1095,18 @@ async function start() {
         // ---- Muse bridge: .ai dijawab merlyn (Muse) via queue ----
         if (MUSE_BRIDGE) {
           await reactTo(sock, msg, '🔮');
+          const prog = await startProgress(sock, from, msg);
           const qid = await museBridge.enqueue(bridgeQuestion, from, sender);
           const ans = await museBridge.waitForAnswer(qid, 120000);
           if (ans) {
             const sent = await deliverBridgeAnswer(sock, from, msg, ans);
+            await prog.done(true);
             await reactTo(sock, msg, '✨');
             if (sent && sent.key && sent.key.id) recordAnswer(sent, ans.text || ans.caption || '');
             else if (ans.type === 'text') LM.recordAiExchange(from, sender, question, ans.text || '');
             return;
           }
-          await reply('merlyn lambat sikit, cuba fallback AI...');
+          await prog.done(false);
         }
         // Custom AI fallback (batch 9): Muse bridge -> custom OpenAI-compatible
         // -> Gemini -> Groq -> OpenRouter. Key tak pernah dilog/tunjuk.
