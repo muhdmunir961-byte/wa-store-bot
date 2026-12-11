@@ -407,6 +407,27 @@ async function start() {
       await sock.sendMessage(from, { text: X.catalogText(String(listResp).slice(4)) }, { quoted: msg });
       return;
     }
+    // Butang quick-reply (Start chatting / Semua Fitur / Play Lagu bawah menu)
+    const btnId = require('./buttons').buttonResponseId(inner);
+    if (btnId) {
+      const CM = require('./catalog-menu');
+      const B = require('./buttons');
+      const sendMenu = async (text) => {
+        try { await B.sendQuickReply(sock, from, { text, buttons: B.MENU_BUTTONS }, msg); }
+        catch { await sock.sendMessage(from, { text }, { quoted: msg }); }
+      };
+      if (btnId === 'start-chat') {
+        await sock.sendMessage(from, { text: '🤖 Taip .ai <soalan> — contoh: .ai buatkan pantun tentang kopi\nFoto/video pun boleh: hantar dengan caption .ai baca ni' }, { quoted: msg });
+        return;
+      }
+      if (btnId === 'play-lagu') {
+        await sock.sendMessage(from, { text: '🎵 Taip .play <nama lagu> — contoh: .play oliviarodrigo the cure' }, { quoted: msg });
+        return;
+      }
+      if (btnId === 'fitur-semua') { await sock.sendMessage(from, { text: CM.allText(1) }, { quoted: msg }); return; }
+      if (btnId === 'fitur-menu') { await sendMenu(CM.menuText()); return; }
+      if (btnId.startsWith('cat:')) { await sendMenu(X.catalogText(btnId.slice(4))); return; }
+    }
     // AFK: sender balik -> clear; orang tag user AFK -> beritahu
     {
       const afk = X.getAfk();
@@ -598,7 +619,12 @@ async function start() {
       }
 
       if (cmd === 'help') {
-        await reply(buildHelpText());
+        try {
+          const B = require('./buttons');
+          await B.sendQuickReply(sock, from, { text: buildHelpText(), buttons: B.MENU_BUTTONS }, msg);
+        } catch {
+          await reply(buildHelpText());
+        }
         return;
       }
 

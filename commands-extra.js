@@ -2143,8 +2143,19 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
   }
 
   // ===== .fitur — katalog SPLIT ikut kategori (menu dulu, bukan full dump) =====
+  // Menu + paparan kategori ada butang quick-reply bawah mesej (Start chatting dll).
   if (cmd === 'fitur' || cmd === 'features') {
-    await reply(require('./catalog-menu').fiturReply(args));
+    const CM = require('./catalog-menu');
+    const text = CM.fiturReply(args);
+    const isAll = /^(semua|all|full)$/i.test(args[0] || '');
+    if (!isAll) {
+      try {
+        const B = require('./buttons');
+        await B.sendQuickReply(sock, from, { text, buttons: B.MENU_BUTTONS }, msg);
+        return true;
+      } catch { /* butang gagal — fallback teks biasa bawah */ }
+    }
+    await reply(text);
     return true;
   }
 
