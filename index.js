@@ -143,6 +143,17 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
           const cardButtons = [
             { sections: detailSections, displayText: '🔍 See details' },
           ];
+          if (ans.options && ans.options.length) {
+            cardButtons.unshift({
+              displayText: '👉 Pilih',
+              sections: [{
+                title: 'Pilihan',
+                rows: ans.options.map((o) => ({
+                  id: `opt:${o.title}`, title: o.title, description: o.description || '',
+                })),
+              }],
+            });
+          }
           if (schemaText) cardButtons.push({ copyText: schemaText, displayText: '📋 Copy schema' });
           try {
             await require('./buttons').sendImageButtons(sock, from, {
@@ -568,6 +579,20 @@ async function start() {
           try { await B.sendQuickReply(sock, from, { text: CM.schema(fo.obj), buttons: fo.buttons }, msg); }
           catch { await sock.sendMessage(from, { text: X.catalogText(String(listResp).slice(4)) }, { quoted: msg }); }
         }
+      }
+      return;
+    }
+    if (listResp && String(listResp).startsWith('opt:')) {
+      const choice = String(listResp).slice(4).trim();
+      if (choice && MUSE_BRIDGE) {
+        await reactTo(sock, msg, '🔮');
+        const oLang = LM.getGroupLangForce(from) ? LM.getGroupLang(from) : LM.detectLang(choice, LM.getGroupLang(from));
+        const prog = await startProgress(sock, from, msg, oLang);
+        const qid = await museBridge.enqueue(`${LM.LANG_LINE[oLang]}\nSoalan: ${choice}`, from, sender);
+        const ans = await museBridge.waitForAnswer(qid, 120000);
+        if (ans) await deliverBridgeAnswer(sock, from, msg, ans);
+        await prog.done(!!ans);
+        await reactTo(sock, msg, '✨');
       }
       return;
     }

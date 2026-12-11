@@ -65,6 +65,13 @@ function normalizeAnswer(answer) {
       if (typeof answer[f] === 'string') out[f] = answer[f];
     }
     if (answer.schema && typeof answer.schema === 'object') out.schema = answer.schema;
+    if (Array.isArray(answer.options)) {
+      out.options = answer.options
+        .map((o) => typeof o === 'string' ? { title: o } : o)
+        .filter((o) => o && o.title)
+        .map((o) => ({ title: String(o.title).slice(0, 60), description: String(o.description || '').slice(0, 72) }))
+        .slice(0, 10);
+    }
     if (Array.isArray(answer.sources)) {
       out.sources = answer.sources
         .filter((s) => s && typeof s.url === 'string')
