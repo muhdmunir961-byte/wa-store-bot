@@ -45,6 +45,11 @@ const lastImage = new Map(); // jid -> { buffer, mime, at }
 
 // Bridge v2 — hantar jawapan merlyn ikut type: text / image / file / link.
 // ans datang dari museBridge.waitForAnswer (dah normalize). Return true kalau dah hantar.
+// React emoji pada mesej user (Munn 2026-12-11: "bot react juga").
+async function reactTo(sock, msg, emoji) {
+  try { await sock.sendMessage(msg.key.remoteJid, { react: { text: emoji, key: msg.key } }); } catch {}
+}
+
 async function deliverBridgeAnswer(sock, from, msg, ans) {
   if (!ans) return false;
   const text = ans.text || ans.caption || '';
@@ -1056,11 +1061,12 @@ async function start() {
         };
         // ---- Muse bridge: .ai dijawab merlyn (Muse) via queue ----
         if (MUSE_BRIDGE) {
-          await reply('tanya merlyn dulu, sekejap...');
+          await reactTo(sock, msg, '🔮');
           const qid = await museBridge.enqueue(bridgeQuestion, from, sender);
           const ans = await museBridge.waitForAnswer(qid, 120000);
           if (ans) {
             const sent = await deliverBridgeAnswer(sock, from, msg, ans);
+            await reactTo(sock, msg, '✨');
             if (sent && sent.key && sent.key.id) recordAnswer(sent, ans.text || ans.caption || '');
             else if (ans.type === 'text') LM.recordAiExchange(from, sender, question, ans.text || '');
             return;
@@ -1073,7 +1079,7 @@ async function start() {
         if (customAns) { const sent = await reply(customAns); recordAnswer(sent, customAns); return; }
         // Full control hanya untuk owner (lihat config/ai-default.js).
         // isOwner dah dikira kat atas guna sender (participant dalam grup).
-        await reply('fikir sekejap...');
+        await reactTo(sock, msg, '🤔');
         const result = await runAgent(
           question,
           { scrapeTarget, saveData },
