@@ -808,12 +808,10 @@ async function start() {
         await reactTo(sock, msg, '🕵️');
         try {
           const r = await require('./stalk').stalk(game, id, zone);
-          await reply(
-            `🕵️ ${r.game}\n` +
-            `Nickname: ${r.name}\n` +
-            `ID: ${r.id}${r.zone ? ` (${r.zone})` : ''}` +
-            (r.country ? `\nNegara: ${r.country}` : '')
-          );
+          const schema = { game: r.game, nickname: r.name, id: r.id };
+          if (r.zone) schema.zone = r.zone;
+          if (r.country) schema.negara = r.country;
+          await reply('🕵️ Hasil stalk:\n```\n' + JSON.stringify(schema, null, 2) + '\n```');
           await reactTo(sock, msg, '✨');
         } catch (e) {
           await reply(`Gagal stalk: ${e.message}`);
