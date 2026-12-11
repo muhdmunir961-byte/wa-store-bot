@@ -471,6 +471,15 @@ async function start() {
         if (p?.id) { senderAlt = p.id; isOwner = normDigits(p.id) === ownerDigits || ownerLids.includes(normDigits(p.id)); }
       } catch {}
     }
+    // Owner khusus grup (settings.groupOwners[gid] = [digit...]): isOwner
+    // hanya dalam grup tu saja, bukan global. Cth: Chaca di chawberry.
+    if (!isOwner && isGroup) {
+      try {
+        const settings = JSON.parse(fs.readFileSync(path.join(__dirname, 'data', 'settings.json'), 'utf8'));
+        const list = (settings.groupOwners && settings.groupOwners[from]) || [];
+        if (list.includes(normDigits(sender)) || list.includes(normDigits(senderAlt))) isOwner = true;
+      } catch {}
+    }
     const inner = msg.message.viewOnceMessageV2?.message || msg.message.viewOnceMessage?.message || msg.message;
     const imageMsg = inner.imageMessage;
     const videoMsg = inner.videoMessage;
