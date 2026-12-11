@@ -2248,7 +2248,7 @@ async function continueFeature(sock, from, msg, feat, text, ctx) {
     const note = missing.length
       ? `\n\n—\nBelum isi: ${missing.join(', ')}. Reply mesej template asal dengan maklumat penuh untuk versi lengkap.`
       : `\n\n—\nSiap isi. Copy-paste je. Nak ubah, reply template asal dengan maklumat baru.`;
-    const sent = await reply(`📋 ${tplDef.title} — versi siap:\n\n${filled}${note}`);
+    const sent = await reply(`📋 ${tplDef.title} — versi siap:\n\n\`\`\`\n${filled}\n\`\`\`${note}`);
     try { if (sent && sent.key && sent.key.id) LM.trackFeatureReply(sent.key.id, 'template-fill', { template: tplDef.key }); } catch {}
     return true;
   }

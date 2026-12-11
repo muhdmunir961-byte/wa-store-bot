@@ -58,10 +58,10 @@ ok('aduan-ojk generik — tiada data peribadi', () => {
   assert(t.body.includes('POJK Nomor 22 Tahun 2023'));
 });
 
-ok('templateMessage ada body + senarai field', () => {
+ok('templateMessage ada body dalam blok code + senarai field', () => {
   const t = TPL.getTemplate('aduan');
   const m = TPL.templateMessage(t);
-  assert(m.includes(t.body));
+  assert(m.includes('```\n' + t.body + '\n```'), 'body mesti dalam blok ```');
   assert(m.includes('1. Nama penuh'));
 });
 

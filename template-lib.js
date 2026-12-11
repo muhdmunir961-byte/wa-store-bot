@@ -292,7 +292,9 @@ function fillTemplate(tpl, input) {
 }
 
 function templateMessage(tpl) {
-  return `📋 Template: ${tpl.title}\n\n${tpl.body}\n\n—\nNak bot isi siap? Reply mesej ni dengan maklumat kau, satu baris satu field ikut turutan:\n${tpl.fields.map((f, i) => `${i + 1}. ${f}`).join('\n')}`;
+  // Body dalam blok ``` supaya WA render sebagai code block (monospace,
+  // senang copy) — gaya draf aduan yang Munn tunjuk 2026-12-11.
+  return `📋 Template: ${tpl.title}\n\n\`\`\`\n${tpl.body}\n\`\`\`\n\n—\nNak bot isi siap? Reply mesej ni dengan maklumat kau, satu baris satu field ikut turutan:\n${tpl.fields.map((f, i) => `${i + 1}. ${f}`).join('\n')}`;
 }
 
 module.exports = { TEMPLATES, listText, getTemplate, fillTemplate, templateMessage };
