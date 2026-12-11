@@ -154,21 +154,45 @@ function fiturReply(args) {
   return categoryText(cat, parseInt(a[1], 10) || 1);
 }
 
-// --- Butang ikut konteks paparan (jangan butang sama je) + butang Copy ---
+// --- Template butang siap awal, ikut isi gambar (Munn 2026-12-11:
+// "apa yang ada di foto, itu button nya juga — readykan template awal awal") ---
+// Menu: senarai module dalam gambar jadi pilihan. Kategori/semua: senarai
+// command dalam gambar jadi pilihan. Help: core command dalam gambar.
 function plainSchema(obj) {
   return schema(obj).replace(/^```\n/, '').replace(/\n```$/, '');
 }
+function moduleRows() {
+  return orderedCategories().map((c, i) => ({
+    id: `cat:${c.cat.toLowerCase()}`,
+    title: `${c.emoji} ${String(i + 1).padStart(2, '0')} ${c.cat.toUpperCase()}`.slice(0, 24),
+    description: `${c.count} command`,
+  }));
+}
+function commandRows(cmds) {
+  return cmds.map((c) => ({
+    id: `cmd:${c.name}`,
+    title: `.${c.name}`.slice(0, 24),
+    description: String(c.desc || c.usage || '').replace(/\s+/g, ' ').trim().slice(0, 60),
+  }));
+}
 function menuButtons() {
+  const rows = moduleRows();
   return [
+    {
+      displayText: '📂 Pilih Module',
+      sections: [
+        { title: 'Module 01-07', rows: rows.slice(0, 7) },
+        { title: 'Module 08-14', rows: rows.slice(7) },
+      ],
+    },
     { id: 'start-chat', displayText: '🤖 Start chatting' },
-    { id: 'fitur-semua', displayText: '📋 Semua Fitur' },
     { copyText: plainSchema(menuObj()), displayText: '📋 Copy' },
   ];
 }
 function helpButtons(prefix) {
   return [
-    { id: 'start-chat', displayText: '🤖 Start chatting' },
-    { id: 'fitur-menu', displayText: '📋 Menu Fitur' },
+    { id: 'start-chat', displayText: '🤖 .ai — Start chatting' },
+    { id: 'play-lagu', displayText: '🎵 .play — Play Lagu' },
     { copyText: plainSchema(helpObj(prefix)), displayText: '📋 Copy' },
   ];
 }
@@ -176,23 +200,55 @@ function categoryButtons(cat, page) {
   const cmds = CATALOG.commandsByCat(cat);
   const totalPages = Math.max(1, Math.ceil(cmds.length / PER_PAGE));
   const p = Math.max(1, Math.min(totalPages, page || 1));
-  const btns = [];
-  if (p < totalPages) btns.push({ id: 'next', displayText: `➡️ Page ${p + 1}/${totalPages}` });
-  else btns.push({ id: 'start-chat', displayText: '🤖 Start chatting' });
-  btns.push({ id: 'fitur-menu', displayText: '⬅️ Menu' });
-  btns.push({ copyText: plainSchema(categoryObj(cat, p)), displayText: '📋 Copy' });
-  return btns;
+  const slice = cmds.slice((p - 1) * PER_PAGE, p * PER_PAGE);
+  return [
+    {
+      displayText: '📂 Pilih Command',
+      sections: [{ title: `${cat.toUpperCase()} — page ${p}/${totalPages}`, rows: commandRows(slice) }],
+    },
+    p < totalPages
+      ? { id: 'next', displayText: `➡️ Page ${p + 1}/${totalPages}` }
+      : { id: 'fitur-menu', displayText: '⬅️ Menu' },
+    { copyText: plainSchema(categoryObj(cat, p)), displayText: '📋 Copy' },
+  ];
 }
 function allButtons(page) {
-  const all = CATALOG.allCommands();
+  const all = CATALOG.allCommands().slice().sort((a, b) => a.name.localeCompare(b.name));
   const totalPages = Math.ceil(all.length / 30);
   const p = Math.max(1, Math.min(totalPages, page || 1));
-  const btns = [];
-  if (p < totalPages) btns.push({ id: 'next', displayText: `➡️ Page ${p + 1}/${totalPages}` });
-  else btns.push({ id: 'start-chat', displayText: '🤖 Start chatting' });
-  btns.push({ id: 'fitur-menu', displayText: '⬅️ Menu' });
-  btns.push({ copyText: plainSchema(allObj(p)), displayText: '📋 Copy' });
-  return btns;
+  const slice = all.slice((p - 1) * 30, p * 30);
+  return [
+    {
+      displayText: '📂 Pilih Command',
+      sections: [{ title: `Semua — page ${p}/${totalPages}`, rows: commandRows(slice) }],
+    },
+    p < totalPages
+      ? { id: 'next', displayText: `➡️ Page ${p + 1}/${totalPages}` }
+      : { id: 'fitur-menu', displayText: '⬅️ Menu' },
+    { copyText: plainSchema(allObj(p)), displayText: '📋 Copy' },
+  ];
+}
+
+// Panduan satu command — gaya schema sama, untuk tap row Pilih Command.
+function panduanObj(name) {
+  const g = CATALOG.findCommand(name);
+  if (!g) return null;
+  const emoji = (CAT_ORDER.find(([c]) => c === g.cat) || [null, '📌'])[1];
+  return {
+    command: `.${g.name}`,
+    module: `${emoji} ${g.cat.toUpperCase()}`,
+    usage: g.usage,
+    example: g.example,
+    desc: g.desc,
+  };
+}
+function panduanButtons(name) {
+  const g = CATALOG.findCommand(name);
+  return [
+    { copyText: g ? g.usage : `.${name}`, displayText: '📋 Copy usage' },
+    { id: 'fitur-menu', displayText: '⬅️ Menu' },
+    { id: 'start-chat', displayText: '🤖 Start chatting' },
+  ];
 }
 
 // --- Sesi per orang: paparan terakhir setiap user (module + page) ---
@@ -251,4 +307,4 @@ function helpObj(prefix) {
   };
 }
 
-module.exports = { menuText, categoryText, allText, fiturReply, fiturObj, helpObj, menuButtons, helpButtons, categoryButtons, allButtons, setSession, getSession, resolveCategory, orderedCategories, schema, modulesObj, CAT_COLORS, menuObj, categoryObj, allObj };
+module.exports = { menuText, categoryText, allText, fiturReply, fiturObj, helpObj, menuButtons, helpButtons, categoryButtons, allButtons, panduanObj, panduanButtons, setSession, getSession, resolveCategory, orderedCategories, schema, modulesObj, CAT_COLORS, menuObj, categoryObj, allObj };

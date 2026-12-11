@@ -3,6 +3,7 @@
 //   { id, displayText }        -> quick_reply (tap = bot terima id)
 //   { copyText, displayText }  -> cta_copy (tap = copy teks ke clipboard)
 //   { url, displayText }       -> cta_url (tap = buka link)
+//   { sections, displayText }  -> single_select (tap = senarai pilihan)
 // Maksimum 3 butang semesej (had render WA).
 const { generateWAMessageFromContent, prepareWAMessageMedia, proto } = require('@whiskeysockets/baileys');
 
@@ -15,6 +16,16 @@ function nativeFlowButtons(buttons) {
           display_text: b.displayText || '📋 Copy',
           id: b.id || 'copy',
           copy_code: String(b.copyText).slice(0, 1500),
+        }),
+      };
+    }
+    if (b.sections) {
+      // single_select: tap buka senarai pilihan (module/command dalam gambar)
+      return {
+        name: 'single_select',
+        buttonParamsJson: JSON.stringify({
+          title: b.displayText || 'Pilih',
+          sections: b.sections,
         }),
       };
     }

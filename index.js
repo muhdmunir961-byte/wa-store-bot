@@ -397,7 +397,36 @@ async function start() {
     // Katalog butang: tap kategori dalam list message -> balas senarai command kategori tu
     const listResp = inner.listResponseMessage?.singleSelectReply?.selectedRowId;
     if (listResp && String(listResp).startsWith('cat:')) {
-      await sock.sendMessage(from, { text: X.catalogText(String(listResp).slice(4)) }, { quoted: msg });
+      const CM = require('./catalog-menu');
+      const B = require('./buttons');
+      const cat = CM.resolveCategory(String(listResp).slice(4));
+      if (cat) {
+        const fo = CM.fiturObj([cat]);
+        CM.setSession(sender, fo.view);
+        try {
+          const img = await require('./schema-image').renderSchemaImage(fo.obj, fo.key);
+          await B.sendImageButtons(sock, from, { imageBuffer: img, text: fo.body, buttons: fo.buttons }, msg);
+        } catch {
+          try { await B.sendQuickReply(sock, from, { text: CM.schema(fo.obj), buttons: fo.buttons }, msg); }
+          catch { await sock.sendMessage(from, { text: X.catalogText(String(listResp).slice(4)) }, { quoted: msg }); }
+        }
+      }
+      return;
+    }
+    if (listResp && String(listResp).startsWith('cmd:')) {
+      const CM = require('./catalog-menu');
+      const B = require('./buttons');
+      const name = String(listResp).slice(4);
+      const obj = CM.panduanObj(name);
+      if (obj) {
+        try {
+          const img = await require('./schema-image').renderSchemaImage(obj, `panduan-${name}`);
+          await B.sendImageButtons(sock, from, { imageBuffer: img, text: obj.usage, buttons: CM.panduanButtons(name) }, msg);
+        } catch {
+          try { await B.sendQuickReply(sock, from, { text: CM.schema(obj), buttons: CM.panduanButtons(name) }, msg); }
+          catch { await sock.sendMessage(from, { text: CM.schema(obj) }, { quoted: msg }); }
+        }
+      }
       return;
     }
     // Butang quick-reply (Start chatting / Semua Fitur / Play Lagu bawah menu)
