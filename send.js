@@ -117,4 +117,9 @@ async function kirimButang(target, text, buttons, footer, opts = {}) {
   });
 }
 
-module.exports = { initSend, kirim, kirimMedia, kirimButang, tanyaAI, kirimViaApi };
+// Edit mesej sendiri (untuk progress %). key dari hasil kirim.
+async function editMesej(target, key, pesan) {
+  return getSock().sendMessage(checkTarget(target), { text: String(pesan), edit: key });
+}
+
+module.exports = { initSend, kirim, kirimMedia, kirimButang, tanyaAI, kirimViaApi, editMesej };

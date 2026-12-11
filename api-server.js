@@ -15,7 +15,7 @@
 // (standalone tak ada sock — /send akan error 'send belum init', itu expected.)
 require('dotenv').config();
 const http = require('http');
-const { initSend, kirim, kirimMedia, kirimButang } = require('./send');
+const { initSend, kirim, kirimMedia, kirimButang, editMesej } = require('./send');
 const cfg = require('./free-api-config');
 const T = require('./templates');
 
@@ -79,8 +79,8 @@ function createServer() {
 
       if (url.pathname === '/send') {
         if (!b.target || !b.message) return sendJson(res, 400, { ok: false, error: 'perlukan target + message' });
-        await kirim(b.target, b.message);
-        return sendJson(res, 200, { ok: true });
+        const sent = await kirim(b.target, b.message);
+        return sendJson(res, 200, { ok: true, key: sent && sent.key });
       }
       if (url.pathname === '/send-buttons') {
         if (!b.target) return sendJson(res, 400, { ok: false, error: 'perlukan target' });
@@ -125,6 +125,11 @@ function createServer() {
         }
         if (!b.message) return sendJson(res, 400, { ok: false, error: 'perlukan target + message' });
         await kirimButang(b.target, b.message, b.buttons, b.footer);
+        return sendJson(res, 200, { ok: true });
+      }
+      if (url.pathname === '/edit') {
+        if (!b.target || !b.key || !b.message) return sendJson(res, 400, { ok: false, error: 'perlukan target + key + message' });
+        await editMesej(b.target, b.key, b.message);
         return sendJson(res, 200, { ok: true });
       }
       if (url.pathname === '/send-media') {
