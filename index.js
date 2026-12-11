@@ -723,6 +723,49 @@ async function start() {
         return;
       }
       // Auto-detect nama: update bila .ping (elak call metadata setiap mesej)
+      // ---- .dl : yt-dlp universal downloader (repo "illegal-like") ----
+      if (cmd === 'dl' || cmd === 'download') {
+        const url = (args[0] || '').trim();
+        if (!url) { await reply('Guna: .dl <url> — TikTok/IG/X/FB/YouTube/Reddit dll, maks 50MB'); return; }
+        await reactTo(sock, msg, '⬇️');
+        try {
+          const r = await require('./illegal-like').downloadMedia(url);
+          const isAudio = ['mp3', 'm4a', 'ogg', 'opus', 'wav'].includes(r.ext);
+          const isImage = ['jpg', 'jpeg', 'png', 'webp'].includes(r.ext);
+          const payload = isAudio
+            ? { audio: fs.readFileSync(r.filePath), mimetype: 'audio/mpeg' }
+            : isImage
+              ? { image: fs.readFileSync(r.filePath), caption: `${r.title} (${r.sizeMB}MB)` }
+              : { video: fs.readFileSync(r.filePath), caption: `${r.title} (${r.sizeMB}MB)`, mimetype: 'video/mp4' };
+          await sock.sendMessage(from, payload, { quoted: msg });
+          fs.unlinkSync(r.filePath);
+          await reactTo(sock, msg, '✨');
+        } catch (e) {
+          await reply(`Gagal download: ${e.message}`);
+        }
+        return;
+      }
+
+      // ---- .sherlock : semak username di 30 platform (profil public) ----
+      if (cmd === 'sherlock' || cmd === 'username') {
+        const u = (args[0] || '').trim();
+        if (!u) { await reply('Guna: .sherlock <username>'); return; }
+        await reactTo(sock, msg, '🕵️');
+        try {
+          const r = await require('./illegal-like').sherlock(u);
+          const lines = r.found.map((f) => `• ${f.name}: ${f.url}`);
+          await reply(
+            `🕵️ Sherlock: @${r.username}\nJumpa ${r.found.length}/${r.total} platform:\n` +
+            (lines.join('\n') || '— tak jumpa di mana-mana') +
+            '\n\nNota: profil public saja, nama sama tak semestinya orang sama.'
+          );
+          await reactTo(sock, msg, '✨');
+        } catch (e) {
+          await reply(`Gagal: ${e.message}`);
+        }
+        return;
+      }
+
       if (cmd === 'ping') {
         try { const meta = await sock.groupMetadata(from); groups.touchName(from, meta.subject || ''); } catch {}
         await reply('pong - bot hidup');

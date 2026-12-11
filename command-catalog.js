@@ -18,6 +18,8 @@ const REAL = [
   ['ringkas', 'AI', '.ringkas <teks>', '.ringkas <teks panjang>', 'Ringkas teks jadi 3-5 bullet penting (AI). Max 2000 aksara.'],
   ['panduan', 'AI', '.panduan <command>', '.panduan play', 'Panduan cara guna mana-mana command (cara guna + contoh + kategori).'],
   // ---- Lagu ----
+  ['dl', 'Tools', '.dl <url>', '.dl https://vt.tiktok.com/xxx', 'Download video/audio dari ribuan site (yt-dlp): TikTok, IG, X, FB, YouTube, Reddit. Maks 50MB.'],
+  ['sherlock', 'Tools', '.sherlock <username>', '.sherlock torvalds', 'Semak username wujud di 30 platform sosial (profil public saja).'],
   ['play', 'Lagu', '.play <lagu>', '.play oliviarodrigo the cure', 'Main lagu penuh (audio MP3 + video MP4) terus dalam WA. Max 10 minit / 50MB.'],
   ['yt', 'Lagu', '.yt <lagu>', '.yt fire bts', 'Sama macam .play.'],
   ['lirik', 'Lagu', '.lirik <tajuk> [- artis]', '.lirik lover girl laufey', 'Lirik lagu dalam chat (LRCLIB, free).'],
