@@ -1256,7 +1256,10 @@ async function start() {
         if (followUpCtx) ctxParts.push(followUpCtx);
         if (aiCtx) ctxParts.push(aiCtx);
         const ctxText = ctxParts.join('\n\n');
-        const bridgeQuestion = `${langLine}\n${ctxText ? `Konteks:\n${ctxText}\n\n` : ''}Soalan: ${question}`;
+        const accessLine = isOwner
+          ? '[FULL ACCESS OWNER] Pengirim ni owner (termasuk owner khusus grup). .ai ada full access: buat terus — install repo/tools, edit kod bot, restart, test, push — jangan sekadar cadang. Batasan kekal: jangan dedah secret/key, jangan DDoS/hack, jangan kongsi data peribadi ahli grup.'
+          : '[USER BIASA] Jawab dan buat yang selamat saja; full access (edit kod/install/restart) owner saja.';
+        const bridgeQuestion = `${langLine}\n${accessLine}\n${ctxText ? `Konteks:\n${ctxText}\n\n` : ''}Soalan: ${question}`;
         // Rekod jawapan AI: track mesej ID (untuk reply-to-AI) + memory.
         const recordAnswer = (sent, answerText) => {
           try {
