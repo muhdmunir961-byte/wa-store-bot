@@ -19,6 +19,7 @@ const REAL = [
   ['panduan', 'AI', '.panduan <command>', '.panduan play', 'Panduan cara guna mana-mana command (cara guna + contoh + kategori).'],
   // ---- Lagu ----
   ['dl', 'Tools', '.dl <url>', '.dl https://vt.tiktok.com/xxx', 'Download video/audio dari ribuan site (yt-dlp): TikTok, IG, X, FB, YouTube, Reddit. Maks 50MB.'],
+  ['stalk', 'Games', '.stalk <game> <id> [zone]', '.stalk mlbb 1114917746 13486', 'Cek nickname dari ID game: MLBB, MCGG, PUBG, FF, CODM, Valorant, Genshin, HSR, dll.'],
   ['sherlock', 'Tools', '.sherlock <username>', '.sherlock torvalds', 'Semak username wujud di 30 platform sosial (profil public saja).'],
   ['play', 'Lagu', '.play <lagu>', '.play oliviarodrigo the cure', 'Main lagu penuh (audio MP3 + video MP4) terus dalam WA. Max 10 minit / 50MB.'],
   ['yt', 'Lagu', '.yt <lagu>', '.yt fire bts', 'Sama macam .play.'],

@@ -58,6 +58,17 @@ function getGroupLang(gid) {
   const v = s.groupLang && s.groupLang[gid];
   return LANGS.includes(v) ? v : 'ms';
 }
+function getGroupLangForce(gid) {
+  const s = readJson(SETTINGS_FILE, {});
+  return !!(s.groupLangForce && s.groupLangForce[gid]);
+}
+function setGroupLangForce(gid, force) {
+  const s = readJson(SETTINGS_FILE, {});
+  s.groupLangForce = s.groupLangForce || {};
+  s.groupLangForce[gid] = !!force;
+  writeJson(SETTINGS_FILE, s);
+  return true;
+}
 function setGroupLang(gid, lang) {
   if (!LANGS.includes(lang)) return false;
   const s = readJson(SETTINGS_FILE, {});
@@ -169,4 +180,4 @@ function isReplyToFeature(ctxInfo, botId) {
   return getFeatureReply(ctxInfo.stanzaId);
 }
 
-module.exports = { detectLang, LANG_NAME, LANG_LINE, getGroupLang, setGroupLang, recordAiExchange, getAiContext, trackAiReply, getAiReply, isReplyToAi, loadAiReplies, trackFeatureReply, getFeatureReply, isReplyToFeature, loadFeatureReplies };
+module.exports = { detectLang, LANG_NAME, LANG_LINE, getGroupLang, setGroupLang, getGroupLangForce, setGroupLangForce, recordAiExchange, getAiContext, trackAiReply, getAiReply, isReplyToAi, loadAiReplies, trackFeatureReply, getFeatureReply, isReplyToFeature, loadFeatureReplies };

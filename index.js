@@ -783,6 +783,29 @@ async function start() {
         return;
       }
 
+      // ---- .stalk : cek nickname game dari ID (MLBB/MCGG/PUBG/dll) ----
+      if (cmd === 'stalk' || cmd === 'cekid') {
+        const [game, id, zone] = args;
+        if (!game || !id) {
+          await reply('Pakai: .stalk <game> <id> [zone]\nContoh: .stalk mlbb 1114917746 13486\nGame: mlbb, mcgg, pubg, ff, codm, valo, gi, hsr, aov, pb, sm, sus, zzz, hi');
+          return;
+        }
+        await reactTo(sock, msg, '🕵️');
+        try {
+          const r = await require('./stalk').stalk(game, id, zone);
+          await reply(
+            `🕵️ ${r.game}\n` +
+            `Nickname: ${r.name}\n` +
+            `ID: ${r.id}${r.zone ? ` (${r.zone})` : ''}` +
+            (r.country ? `\nNegara: ${r.country}` : '')
+          );
+          await reactTo(sock, msg, '✨');
+        } catch (e) {
+          await reply(`Gagal stalk: ${e.message}`);
+        }
+        return;
+      }
+
       // ---- .sherlock : semak username di 30 platform (profil public) ----
       if (cmd === 'sherlock' || cmd === 'username') {
         const u = (args[0] || '').trim();
@@ -1157,7 +1180,9 @@ async function start() {
         }
         // ---- Bahasa + both memory: detect bahasa soalan, jawab bahasa sama;
         // konteks = memory grup (10) + per-user (6) + follow-up reply-to-AI.
-        const aiLang = LM.detectLang(question, LM.getGroupLang(from));
+        const aiLang = LM.getGroupLangForce(from)
+          ? LM.getGroupLang(from)
+          : LM.detectLang(question, LM.getGroupLang(from));
         const aiCtx = LM.getAiContext(from, sender);
         const langLine = LM.LANG_LINE[aiLang];
         const ctxParts = [];
