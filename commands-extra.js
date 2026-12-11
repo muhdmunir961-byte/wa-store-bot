@@ -16,6 +16,7 @@ const CATALOG = require('./command-catalog');
 const SESS = require('./sessions');
 const LOKER = require('./loker');
 const DOCX = require('./docx');
+const TPL = require('./template-lib');
 const GITAR = require('./gitar');
 const LM = require('./lang-memory');
 const tpl = require('./templates');
@@ -2014,6 +2015,16 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     return true;
   }
 
+  // ===== .template — template teks siap copy-paste (gaya draf aduan) =====
+  if (cmd === 'template' || cmd === 'templat') {
+    if (!rest) { await reply(TPL.listText()); return true; }
+    const t = TPL.getTemplate(rest);
+    if (!t) { await reply(`Template "${rest}" tak ada.\n\n${TPL.listText()}`); return true; }
+    const sent = await reply(TPL.templateMessage(t));
+    try { if (sent && sent.key && sent.key.id) LM.trackFeatureReply(sent.key.id, 'template-fill', { template: t.key }); } catch {}
+    return true;
+  }
+
   // ===== .loker — lowongan kerja sebenar (DuckDuckGo Lite, free) =====
   if (cmd === 'loker') {
     if ((args[0] || '').toLowerCase() === 'detail') {
@@ -2226,6 +2237,19 @@ async function continueFeature(sock, from, msg, feat, text, ctx) {
       try { fs.unlinkSync(file); } catch {}
       await reply(`Siap! Fail ${tplDef.title} (.docx) kat atas. Nak ubah, reply template asal dengan maklumat baru.`);
     } catch (e) { await reply(`docx gagal: ${e.message}`); }
+    return true;
+  }
+
+  // --- template-fill: reply maklumat -> bot isi placeholder, hantar versi siap ---
+  if (feat.kind === 'template-fill') {
+    const tplDef = TPL.getTemplate(feat.data.template);
+    if (!tplDef) return false;
+    const { text: filled, missing } = TPL.fillTemplate(tplDef, t);
+    const note = missing.length
+      ? `\n\n—\nBelum isi: ${missing.join(', ')}. Reply mesej template asal dengan maklumat penuh untuk versi lengkap.`
+      : `\n\n—\nSiap isi. Copy-paste je. Nak ubah, reply template asal dengan maklumat baru.`;
+    const sent = await reply(`📋 ${tplDef.title} — versi siap:\n\n${filled}${note}`);
+    try { if (sent && sent.key && sent.key.id) LM.trackFeatureReply(sent.key.id, 'template-fill', { template: tplDef.key }); } catch {}
     return true;
   }
 

@@ -56,6 +56,7 @@ const REAL = [
   ['gold', 'Tools', '.gold', '.gold', 'Alias .emas.'],
   ['tts', 'Tools', '.tts <teks>', '.tts selamat pagi semua', 'Tukar teks jadi suara (Google TTS free, max 200 aksara).'],
   ['docx', 'Student', '.docx <tajuk> | <isi>', '.docx Surat | # Tajuk\nIsi surat', 'Generate fail .docx sebenar (Word). .docx surat / resume / tugasan untuk template siap — reply template dengan maklumat kau.'],
+  ['template', 'Student', '.template [nama]', '.template aduan-ojk', 'Template teks siap copy-paste (aduan-ojk, aduan, surat-rasmi, email-rasmi, cuti, berhenti-kerja, permohonan-kerja, tuntutan, jemputan). Reply template dengan maklumat kau — bot isi placeholder siap.'],
   ['sites', 'Tools', '.sites', '.sites', 'Senarai website yang dikonfigurasi dalam config.'],
   // ---- Info ----
   ['movie', 'Info', '.movie <tajuk filem>', '.movie Josee the Tiger and the Fish', 'Info filem dari Wikipedia.'],

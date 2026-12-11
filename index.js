@@ -368,6 +368,25 @@ async function start() {
       } catch (e) { console.error('DM Darren error:', e.message); }
       return;
     }
+    // DM khas: Qiu (6281944432565, vCard Munn 2026-12-10) — bot tak boleh DM dia
+    // direct sebelum dia mesej dulu (send direct kena bad-request). Log SEMUA DM
+    // ke data/dm-inbox.json supaya watcher boleh kesan Qiu walaupun dia mesej
+    // guna LID (bukan nombor phone) — flag maybeQiu kalau nombor/text match.
+    const QIU_DIGITS = '6281944432565';
+    if (!isGroup) {
+      try {
+        const innerQ = msg.message.viewOnceMessageV2?.message || msg.message.viewOnceMessage?.message || msg.message;
+        const qText = innerQ.conversation || innerQ.extendedTextMessage?.text || innerQ.imageMessage?.caption || innerQ.videoMessage?.caption || '';
+        const qTextStr = String(qText).trim();
+        if (qTextStr) {
+          const inboxPath = path.join(__dirname, 'data', 'dm-inbox.json');
+          let inbox = [];
+          try { inbox = JSON.parse(fs.readFileSync(inboxPath, 'utf8')); if (!Array.isArray(inbox)) inbox = []; } catch {}
+          inbox.push({ from, sender, text: qTextStr.slice(0, 500), ts: Date.now(), handled: false, maybeQiu: normDigits(from) === QIU_DIGITS || normDigits(sender) === QIU_DIGITS || /qiu/i.test(qTextStr) });
+          fs.writeFileSync(inboxPath, JSON.stringify(inbox.slice(-50), null, 2));
+        }
+      } catch (e) { console.error('DM log error:', e.message); }
+    }
     if (!isGroup) return;
     // LID resolve: sender @lid -> cari nombor phone sebenar dalam groupMetadata
     // participants ada {id: '6014...@s.whatsapp.net', lid: '2255...@lid'}
