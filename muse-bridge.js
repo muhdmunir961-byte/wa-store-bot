@@ -32,7 +32,7 @@ const ANSWERS_FILE = path.join(DATA, 'muse-answers.json');
 const URL = (process.env.MUSE_BRIDGE_URL || '').replace(/\/$/, '');
 const SECRET = process.env.BRIDGE_SECRET || '';
 const headers = { 'Content-Type': 'application/json', ...(SECRET ? { 'x-bridge-secret': SECRET } : {}) };
-const ANSWER_TYPES = ['text', 'image', 'file', 'link', 'video', 'audio'];
+const ANSWER_TYPES = ['text', 'image', 'file', 'link', 'video', 'audio', 'bundle'];
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 function ensure() { try { fs.mkdirSync(DATA, { recursive: true }); fs.mkdirSync(OUT_DIR, { recursive: true }); } catch {} }
@@ -59,6 +59,18 @@ function normalizeAnswer(answer) {
   if (typeof answer.filePath === 'string') out.filePath = answer.filePath;
   if (typeof answer.filename === 'string') out.filename = answer.filename;
   if (typeof answer.mimetype === 'string') out.mimetype = answer.mimetype;
+  // bundle: teks + gambar + fail dalam maks 2 bubble (caption gambar bawa teks)
+  if (type === 'bundle') {
+    for (const k of ['image', 'file']) {
+      const sub = answer[k];
+      if (sub && typeof sub === 'object') {
+        out[k] = {};
+        for (const f of ['filePath', 'url', 'filename', 'mimetype', 'caption']) {
+          if (typeof sub[f] === 'string') out[k][f] = sub[f];
+        }
+      }
+    }
+  }
   // text wajib ada isi untuk type text; image/file/link boleh guna caption sebagai fallback
   if (type === 'text' && !out.text) out.text = String(answer.text || answer.caption || '');
   return out;

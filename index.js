@@ -56,6 +56,30 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
     await sock.sendMessage(from, { text: parts.join('\n') || 'merlyn dah jawab, tapi fail tak dapat dihantar.' }, { quoted: msg });
   };
   try {
+    if (ans.type === 'bundle') {
+      // Teks + gambar + fail, maks 2 bubble: caption gambar bawa teks penuh
+      // (had caption WA 1024 aksara), fail bubble kedua. Elak "pecah" 4 mesej.
+      const imgFile = ans.image ? museBridge.resolveAnswerFile(ans.image) : null;
+      const docFile = ans.file ? museBridge.resolveAnswerFile(ans.file) : null;
+      const fitsCaption = text.length <= 1024;
+      if (imgFile || ans.image?.url) {
+        const caption = fitsCaption ? text : (ans.image.caption || '');
+        if (!fitsCaption && text) await sock.sendMessage(from, { text }, { quoted: msg });
+        if (imgFile) await sock.sendMessage(from, { image: fs.readFileSync(imgFile), caption }, { quoted: msg });
+        else await sock.sendMessage(from, { image: { url: ans.image.url }, caption }, { quoted: msg });
+      } else if (text) {
+        await sock.sendMessage(from, { text }, { quoted: msg });
+      }
+      if (docFile) {
+        await sock.sendMessage(from, {
+          document: fs.readFileSync(docFile),
+          fileName: ans.file.filename || path.basename(docFile),
+          mimetype: ans.file.mimetype || 'application/octet-stream',
+          caption: (ans.file.caption || '').slice(0, 1024),
+        }, { quoted: msg });
+      }
+      return true;
+    }
     if (ans.type === 'image') {
       const caption = (ans.caption || ans.text || '').slice(0, 1024);
       if (ans.url && /^https?:\/\//i.test(ans.url)) {
