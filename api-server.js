@@ -117,7 +117,7 @@ function createServer() {
           if (schemaText) buttons.push({ copyText: schemaText, displayText: '📋 Copy schema' });
           if (c.imagePath) buttons.push({ id: 'card-img', displayText: '🖼 Gambar asal' });
           buttons.push({ id: 'card-text', displayText: '📄 Teks penuh' });
-          await kirimButang(b.target, c.closing || c.intro || 'Details dalam kad.', buttons, b.footer, { imageBuffer: card });
+          await kirimButang(b.target, ' ', buttons, b.footer, { imageBuffer: card });
           if (c.filePath) {
             await kirimMedia(b.target, { filePath: c.filePath, caption: c.fileCaption || '', type: 'file', filename: c.fileName });
           }

@@ -87,7 +87,8 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
           try {
             await require('./buttons').sendImageButtons(sock, from, {
               imageBuffer: card,
-              text: ans.closing || ans.intro || 'Details dalam kad.',
+              // Body kosong: semua teks dah dalam kad gambar, jangan ulang.
+              text: ' ', 
               buttons: cardButtons,
             }, msg);
           } catch {
