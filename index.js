@@ -72,7 +72,27 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
             fileName: ans.file ? (ans.file.filename || path.basename(ans.file.filePath || '')) : null,
             fileSize: docFile ? `${Math.max(1, Math.round(fs.statSync(docFile).size / 1024))} kB` : '',
           });
-          await sock.sendMessage(from, { image: card, caption: '' }, { quoted: msg });
+          // Butang bawah kad: copy schema / gambar asal / teks penuh —
+          // kad gambar tak boleh copy, jadi kandungan sebenar tetap boleh capai.
+          const RC = require('./reply-card');
+          const senderJid = msg.key.participant || msg.key.remoteJid;
+          const schemaText = ans.schema ? JSON.stringify(ans.schema, null, 2) : '';
+          const fullText = [ans.intro, schemaText ? '```\n' + schemaText + '\n```' : '', ans.hasil, ans.closing]
+            .filter(Boolean).join('\n\n');
+          RC.setCardSession(senderJid, { fullText, imagePath: imgFile });
+          const cardButtons = [];
+          if (schemaText) cardButtons.push({ copyText: schemaText, displayText: '📋 Copy schema' });
+          if (imgFile) cardButtons.push({ id: 'card-img', displayText: '🖼 Gambar asal' });
+          cardButtons.push({ id: 'card-text', displayText: '📄 Teks penuh' });
+          try {
+            await require('./buttons').sendImageButtons(sock, from, {
+              imageBuffer: card,
+              text: ans.closing || ans.intro || 'Details dalam kad.',
+              buttons: cardButtons,
+            }, msg);
+          } catch {
+            await sock.sendMessage(from, { image: card, caption: '' }, { quoted: msg });
+          }
           if (docFile) {
             await sock.sendMessage(from, {
               document: fs.readFileSync(docFile),
@@ -515,6 +535,17 @@ async function start() {
           await sendSchemaImage(CM.fiturObj(['semua', String(view.page + 1)]), CM.allText(view.page + 1));
         } else {
           await sendSchemaImage(CM.fiturObj([]), CM.menuText());
+        }
+        return;
+      }
+      if (btnId === 'card-img' || btnId === 'card-text') {
+        const s = require('./reply-card').getCardSession(sender);
+        if (!s) {
+          await sock.sendMessage(from, { text: 'Sesi kad dah tamat (10 minit). Minta semula dengan .ai.' }, { quoted: msg });
+        } else if (btnId === 'card-img' && s.imagePath) {
+          await sock.sendMessage(from, { image: fs.readFileSync(s.imagePath), caption: '' }, { quoted: msg });
+        } else {
+          await sock.sendMessage(from, { text: s.fullText }, { quoted: msg });
         }
         return;
       }

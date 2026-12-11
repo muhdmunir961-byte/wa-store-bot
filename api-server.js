@@ -95,6 +95,34 @@ function createServer() {
           await kirimButang(b.target, b.message || fo.body, b.buttons || fo.buttons, b.footer, { imageBuffer: img });
           return sendJson(res, 200, { ok: true });
         }
+        // {card:{intro,schema,hasil,closing,imagePath,filePath,fileName}} —
+        // kad reply penuh satu gambar + butang copy/gambar asal/teks penuh.
+        if (b.card && typeof b.card === 'object') {
+          const RC = require('./reply-card');
+          const fs = require('fs');
+          const path = require('path');
+          const c = b.card;
+          const schemaText = c.schema ? JSON.stringify(c.schema, null, 2) : '';
+          const fullText = [c.intro, schemaText ? '```\n' + schemaText + '\n```' : '', c.hasil, c.closing]
+            .filter(Boolean).join('\n\n');
+          RC.setCardSession(b.target, { fullText, imagePath: c.imagePath || null });
+          const card = await RC.renderReplyCard({
+            intro: c.intro, schema: c.schema, hasil: c.hasil, closing: c.closing,
+            imagePath: c.imagePath || null,
+            fileName: c.fileName || (c.filePath ? path.basename(c.filePath) : null),
+            fileSize: c.filePath && fs.existsSync(c.filePath)
+              ? `${Math.max(1, Math.round(fs.statSync(c.filePath).size / 1024))} kB` : '',
+          });
+          const buttons = [];
+          if (schemaText) buttons.push({ copyText: schemaText, displayText: '📋 Copy schema' });
+          if (c.imagePath) buttons.push({ id: 'card-img', displayText: '🖼 Gambar asal' });
+          buttons.push({ id: 'card-text', displayText: '📄 Teks penuh' });
+          await kirimButang(b.target, c.closing || c.intro || 'Details dalam kad.', buttons, b.footer, { imageBuffer: card });
+          if (c.filePath) {
+            await kirimMedia(b.target, { filePath: c.filePath, caption: c.fileCaption || '', type: 'file', filename: c.fileName });
+          }
+          return sendJson(res, 200, { ok: true });
+        }
         if (!b.message) return sendJson(res, 400, { ok: false, error: 'perlukan target + message' });
         await kirimButang(b.target, b.message, b.buttons, b.footer);
         return sendJson(res, 200, { ok: true });

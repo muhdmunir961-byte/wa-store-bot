@@ -124,4 +124,17 @@ async function renderReplyCard({ intro, schema, hasil, closing, imagePath, fileN
   return sharp(Buffer.from(svg)).png().toBuffer();
 }
 
-module.exports = { renderReplyCard };
+
+// Sesi kad per orang (10 minit): untuk butang "Gambar asal" / "Teks penuh"
+// bawah kad — user nak tengok/copy kandungan sebenar, bukan gambar saja.
+const cardSessions = new Map();
+function setCardSession(sender, data) {
+  cardSessions.set(sender, { ...data, at: Date.now() });
+}
+function getCardSession(sender) {
+  const s = cardSessions.get(sender);
+  if (!s || Date.now() - s.at > 10 * 60 * 1000) return null;
+  return s;
+}
+
+module.exports = { renderReplyCard, setCardSession, getCardSession };
