@@ -129,6 +129,19 @@ function createServer() {
           if (c.imagePath) contentRows.push({ id: 'card-img', title: '🖼 Gambar asal', description: 'Media asal full size' });
           detailSections.push({ title: 'Kandungan', rows: contentRows });
           const buttons = [{ sections: detailSections, displayText: '🔍 See details' }];
+          if (Array.isArray(c.options) && c.options.length) {
+            buttons.unshift({
+              displayText: '👉 Pilih',
+              sections: [{
+                title: 'Pilihan',
+                rows: c.options.slice(0, 10).map((o) => ({
+                  id: `opt:${typeof o === 'string' ? o : o.title}`,
+                  title: String(typeof o === 'string' ? o : o.title).slice(0, 60),
+                  description: String((o && o.description) || '').slice(0, 72),
+                })),
+              }],
+            });
+          }
           if (schemaText) buttons.push({ copyText: schemaText, displayText: '📋 Copy schema' });
           await kirimButang(b.target, ' ', buttons, b.footer, { imageBuffer: card });
           if (c.filePath) {
