@@ -81,7 +81,7 @@ function normalizeAnswer(answer) {
   }
   // bundle: teks + gambar + fail dalam maks 2 bubble (caption gambar bawa teks)
   if (type === 'bundle') {
-    for (const k of ['image', 'file', 'audio']) {
+    for (const k of ['image', 'file', 'audio', 'sticker']) {
       const sub = answer[k];
       if (sub && typeof sub === 'object') {
         out[k] = {};

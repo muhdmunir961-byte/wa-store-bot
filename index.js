@@ -173,6 +173,14 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
               caption: (ans.file.caption || '').slice(0, 1024),
             }, { quoted: msg });
           }
+          const stickerFile = ans.sticker ? museBridge.resolveAnswerFile(ans.sticker) : null;
+          if (stickerFile) {
+            const sharp = require('sharp');
+            const webp = await sharp(fs.readFileSync(stickerFile))
+              .resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+              .webp().toBuffer();
+            await sock.sendMessage(from, { sticker: webp }, { quoted: msg });
+          }
           const audioFile = ans.audio ? museBridge.resolveAnswerFile(ans.audio) : null;
           if (audioFile) {
             // Voice note WA mesti ogg/opus — mp3 ptt kadang "audio isn't
@@ -1210,6 +1218,16 @@ async function start() {
               const sharp = require('sharp');
               const png = await sharp(buf).png().toBuffer();
               await sock.sendMessage(from, { image: png, caption: 'sticker → image ✅' }, { quoted: msg });
+              await reactTo(sock, msg, '✨');
+              return;
+            }
+            if (/jadiin|jadikan|jadi|buat|convert|tukar/i.test(question) && /sticker|stiker/i.test(question)
+              && !/cari|research|konsep sama|serupa/i.test(question)) {
+              const sharp = require('sharp');
+              const webp = await sharp(buf)
+                .resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+                .webp().toBuffer();
+              await sock.sendMessage(from, { sticker: webp }, { quoted: msg });
               await reactTo(sock, msg, '✨');
               return;
             }
