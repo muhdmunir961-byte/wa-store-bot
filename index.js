@@ -17,13 +17,11 @@ const { scrapeTarget } = require('./scraper');
 const { saveData } = require('./store');
 const { runAgent, aiDefaults } = require('./ai');
 const { searchGoogle, searchNews, formatResults } = require('./serpapi');
-const digiflazz = require('./digiflazz');
 const tpl = require('./templates');
 const groups = require('./groups');
 const { askVision, askVisionMulti } = require('./vision');
 const { resolveAiPhoto } = require('./quoted-image'); // reply-to-photo: .ai reply ke gambar quoted
 const { resolveAiVideo } = require('./quoted-video'); // baca video: .ai caption/reply video -> 4 frame ke vision
-const payment = require('./payment');
 const museBridge = require('./muse-bridge');
 const playMod = require('./play');
 const { playSong, playVideo, previewSong } = playMod;
@@ -163,6 +161,12 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
               caption: (ans.file.caption || '').slice(0, 1024),
             }, { quoted: msg });
           }
+          const audioFile = ans.audio ? museBridge.resolveAnswerFile(ans.audio) : null;
+          if (audioFile) {
+            await sock.sendMessage(from, {
+              audio: fs.readFileSync(audioFile), mimetype: 'audio/mpeg', ptt: true,
+            }, { quoted: msg });
+          }
           return true;
         } catch (e) { console.error('reply-card gagal, fallback bundle biasa:', e.message); }
       }
@@ -294,9 +298,7 @@ function buildHelpText() {
 
 // Katalog FITUR grup AI — dari templates.js (tpl.katalog). BUKAN jualan:
 // grup ni AI-auto saja, topup/jualan adalah track berasingan (bot store lain).
-// Command Digiflazz (.games/.harga/.topup/.status/.saldo/.confirm/.bayar)
-// masih wujud dalam kod untuk track store berasingan, tapi TIDAK disenaraikan
-// dalam .help grup ni.
+// Digiflazz dibuang total 2026-12-11 atas arahan Munn.
 
 // .play / .yt body — dipisah jadi fungsi supaya queue boleh panggil dia
 // (processQueue panggil doPlaySong untuk lagu seterusnya dalam queue).
@@ -1249,99 +1251,6 @@ async function start() {
       // diarahkan ke track store berasingan, bukan diproses kat sini.
       if (cmd === 'order' || cmd === 'promo' || cmd === 'admin') {
         await reply('Grup ni AI saja, takde jualan / topup kat sini.\nTopup game di bot store berasingan.\nTaip .menu untuk menu grup AI.');
-        return;
-      }
-
-      if (cmd === 'games') {
-        if (!digiflazz.configured()) { await reply('Digiflazz belum setup. Isi DIGIFLAZZ_USERNAME + DIGIFLAZZ_API_KEY dalam .env'); return; }
-        const list = await digiflazz.getPriceList('prepaid');
-        const brands = [...new Set(list.filter((p) => String(p.category || '').toLowerCase().includes('game')).map((p) => p.brand))].filter(Boolean).sort();
-        await reply(brands.length ? `game topup:\n${brands.map((b) => `- ${b}`).join('\n')}\n\ncontoh: ${config.prefix}harga ml 86` : 'Tiada game dalam price list Digiflazz.');
-        return;
-      }
-
-      if (cmd === 'harga') {
-        const game = args[0]; const pack = args[1];
-        if (!game) { await reply(`Guna: ${config.prefix}harga <game> [pack]\nContoh: ${config.prefix}harga ml 86`); return; }
-        const list = await digiflazz.getPriceList('prepaid');
-        const items = digiflazz.matchProduct(list, digiflazz.resolveBrand(game), pack).slice(0, 15);
-        if (!items.length) { await reply('Pack tak jumpa. Cuba .games dulu, lepas tu .harga <game>'); return; }
-        await reply(`${digiflazz.resolveBrand(game)}:\n` + items.map((p) => `- ${p.product_name} - ${digiflazz.fmtRm(digiflazz.toRm(p.price))} (Rp${p.price})`).join('\n') + `\n\norder: ${config.prefix}topup ${game} <pack> <id> [zone]`);
-        return;
-      }
-
-      if (cmd === 'topup') {
-        const game = args[0]; const pack = args[1]; const id = args[2]; const zone = args[3];
-        if (!game || !pack || !id) { await reply(`Guna: ${config.prefix}topup <game> <pack> <id> [zone]\nContoh ML: ${config.prefix}topup ml 86 12345678 1234\nContoh FF: ${config.prefix}topup ff 140 123456789`); return; }
-        const list = await digiflazz.getPriceList('prepaid');
-        const items = digiflazz.matchProduct(list, digiflazz.resolveBrand(game), pack);
-        if (!items.length) { await reply('Pack tak jumpa. Check dulu dengan .harga <game>'); return; }
-        const p = items[0];
-        const customerNo = zone ? `${id}(${zone})` : id;
-        const refId = digiflazz.newRefId();
-        const priceRm = digiflazz.toRm(p.price);
-        digiflazz.saveOrder({ ref_id: refId, game: digiflazz.resolveBrand(game), product_name: p.product_name, buyer_sku_code: p.buyer_sku_code, customer_no: customerNo, price_idr: p.price, price_rm: priceRm, buyer: sender, status: 'PENDING_PAYMENT', createdAt: new Date().toISOString() });
-        await reply(`order created\nref: ${refId}\nproduk: ${p.product_name}\nid: ${customerNo}\nharga: ${digiflazz.fmtRm(priceRm)}\n\nbayar ke: ${digiflazz.paymentInfo || 'DM owner untuk no DuitNow'}\nletak Reference: ${refId}\nlepas bayar, hantar foto resit dengan caption .bayar ${refId} — bot auto-check + topup\natau owner .confirm ${refId} manual`);
-        return;
-      }
-
-      if (cmd === 'bayar') {
-        const refId = args[0];
-        const order = refId && digiflazz.findOrder(refId);
-        if (!order) { await reply(`Order tak jumpa. Guna: hantar foto resit dengan caption ${config.prefix}bayar <ref>\nContoh: ${config.prefix}bayar DG-20261207-AB12`); return; }
-        if (order.status === 'SUKSES') { await reply(`Order ${refId} dah sukses, jangan bayar 2x.`); return; }
-        const cached = lastImage.get(from);
-        if (!imageMsg && !cached) { await reply(`Kena attach foto resit. Hantar foto resit dengan caption ${config.prefix}bayar ${refId}`); return; }
-        try {
-          let buf = cached?.buffer; let mime = cached?.mime || 'image/jpeg';
-          if (imageMsg) { buf = await downloadMediaMessage(msg, 'buffer', {}, { logger: pino({ level: 'silent' }) }); mime = imageMsg.mimetype || 'image/jpeg'; }
-          await reply('baca resit sekejap...');
-          const receipt = await payment.readReceipt(buf, mime);
-          const check = payment.matchReceipt(order, receipt);
-          if (!check.ok) {
-            await reply(`resit tak match, owner kena check manual\nref: ${refId}\nsebab: ${check.reasons.join('; ')}\nresit baca: RM${receipt.amount ?? '?'} ${receipt.date ?? ''} ${receipt.reference ?? ''}`);
-            return;
-          }
-          digiflazz.updateOrder(refId, { status: 'PAID', receipt });
-          await reply(`bayaran sah — RM${receipt.amount} match\nref: ${refId}\nhantar ke Digiflazz...`);
-          const res = await digiflazz.topup(order.buyer_sku_code, order.customer_no, order.ref_id);
-          const d = res?.data || {};
-          digiflazz.updateOrder(refId, { status: d.status || 'PENDING', tr_id: d.tr_id });
-          await reply(`status: ${d.status || 'PENDING'}\nref: ${refId}\nproduk: ${order.product_name}\nid: ${order.customer_no}\ncheck: ${config.prefix}status ${refId}`);
-        } catch (e) { await reply(`baca resit gagal: ${e.message}\nOwner boleh .confirm ${refId} manual.`); }
-        return;
-      }
-
-      if (cmd === 'confirm') {
-        if (!isOwner) { await reply('Owner saja boleh confirm.'); return; }
-        const refId = args[0];
-        const order = refId && digiflazz.findOrder(refId);
-        if (!order) { await reply(`Order tak jumpa. Guna: ${config.prefix}confirm <ref>`); return; }
-        if (order.status === 'SUKSES') { await reply(`Order ${refId} dah sukses.`); return; }
-        await reply(`hantar ke Digiflazz... ref ${refId}`);
-        const res = await digiflazz.topup(order.buyer_sku_code, order.customer_no, order.ref_id);
-        const d = res?.data || {};
-        digiflazz.updateOrder(refId, { status: d.status || 'PENDING', tr_id: d.tr_id, message: d.message });
-        await reply(`status: ${d.status || 'PENDING'}\nref: ${refId}\nproduk: ${order.product_name}\nid: ${order.customer_no}\n${d.message ? 'nota: ' + d.message : ''}\ncheck: ${config.prefix}status ${refId}`);
-        return;
-      }
-
-      if (cmd === 'status') {
-        const refId = args[0];
-        const order = refId && digiflazz.findOrder(refId);
-        if (!order) { await reply(`Order tak jumpa. Guna: ${config.prefix}status <ref>`); return; }
-        if (order.status === 'PENDING_PAYMENT') { await reply(`ref: ${refId}\nstatus: BELUM BAYAR\nproduk: ${order.product_name}\nharga: ${digiflazz.fmtRm(order.price_rm)}`); return; }
-        const res = await digiflazz.checkStatus(order.buyer_sku_code, order.customer_no, order.ref_id);
-        const d = res?.data || {};
-        if (d.status) digiflazz.updateOrder(refId, { status: d.status });
-        await reply(`ref: ${refId}\nstatus: ${d.status || order.status}\nproduk: ${order.product_name}\nid: ${order.customer_no}`);
-        return;
-      }
-
-      if (cmd === 'saldo') {
-        if (!isOwner) { await reply('Owner saja.'); return; }
-        const res = await digiflazz.getBalance();
-        await reply(`baki Digiflazz: Rp${res?.data?.deposit ?? '?'}`);
         return;
       }
 

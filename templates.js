@@ -1,6 +1,5 @@
 // templates.js — template GRUP AI Meyrn (toko meyrn). BUKAN jualan.
-// Grup ni AI-auto saja. Topup / jualan / Digiflazz adalah track BERASINGAN
-// (bot store lain) — semua template jualan (katalog game, harga, order,
+// Grup ni AI-auto saja. Topup / jualan tiada dalam bot ni (Digiflazz dibuang total 2026-12-11) — semua template jualan (katalog game, harga, order,
 // bayar, promo jualan, admin jualan) dah DIBUANG dari fail ni.
 // Gaya minimal plain text (citarasa Munn): no fancy font, no box drawing.
 //

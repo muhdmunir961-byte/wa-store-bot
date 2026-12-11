@@ -12,7 +12,7 @@ const CAT_ORDER = [
   ['Games', '🔴', '#ff7b72'], ['Tools', '🔵', '#79c0ff'], ['Info', '⚪', '#e6edf3'],
   ['Fun', '🟠', '#ffa657'], ['Student', '🟪', '#d2a8ff'], ['Kerjaya', '🟩', '#56d364'],
   ['Bisnes', '🟧', '#f0883e'], ['Indo', '🟥', '#ff6b6b'], ['Group', '🟦', '#58a6ff'],
-  ['Umum', '⬛', '#8b949e'], ['Store', '🟫', '#d2996b'],
+  ['Umum', '⬛', '#8b949e'],
 ];
 const CAT_COLORS = Object.fromEntries(CAT_ORDER.map(([cat, , hex]) => [cat.toUpperCase(), hex]));
 
@@ -24,7 +24,6 @@ const ALIASES = {
   kerjaya: 'Kerjaya', kerja: 'Kerjaya', loker: 'Kerjaya',
   bisnes: 'Bisnes', bisnis: 'Bisnes', indo: 'Indo', indonesia: 'Indo',
   group: 'Group', grup: 'Group', umum: 'Umum', sistem: 'Umum',
-  store: 'Store', topup: 'Store', kedai: 'Store',
 };
 
 // Kategori yang betul-betul wujud dalam data, ikut susunan tetap.

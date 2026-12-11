@@ -2,7 +2,6 @@
 // Setiap command WAJIB ada: name, cat (kategori), usage, example, desc.
 // Dipakai .panduan <command>, .fitur, .help, dan .ai cara guna <command>.
 // Kategori: AI, Lagu, Musik, Games, Tools, Info, Fun, Student, Bisnes, Kerjaya,
-// Indo, Group, Umum (sistem), Store (track Digiflazz berasingan).
 const REG = require('./extra-features');
 
 // [name, cat, usage, example, desc]
@@ -169,14 +168,6 @@ const REAL = [
   ['unauth', 'Umum', '.unauth', '.unauth', 'Owner: buang authorization grup ni.'],
   ['groups', 'Umum', '.groups', '.groups', 'Owner: senarai grup authorized.'],
   ['id', 'Umum', '.id', '.id', 'Tunjuk ID kau / grup / bot (untuk sync owner).'],
-  // ---- Store (track Digiflazz berasingan — BUKAN dalam grup AI, tapi kod masih wujud) ----
-  ['games', 'Store', '.games', '.games', 'Store track: senarai game topup Digiflazz.'],
-  ['harga', 'Store', '.harga <game> [pack]', '.harga ml 86', 'Store track: harga pack game.'],
-  ['topup', 'Store', '.topup <game> <pack> <id> [zone]', '.topup ml 86 12345678 1234', 'Store track: buat order topup (semi-auto, bayar DuitNow).'],
-  ['bayar', 'Store', '.bayar <ref>', '.bayar DG-20261207-AB12', 'Store track: hantar resit bayaran (foto) untuk order.'],
-  ['confirm', 'Store', '.confirm <ref>', '.confirm DG-20261207-AB12', 'Store track (owner): confirm order + topup.'],
-  ['status', 'Store', '.status <ref>', '.status DG-20261207-AB12', 'Store track: check status order.'],
-  ['saldo', 'Store', '.saldo', '.saldo', 'Store track (owner): baki Digiflazz.'],
   ['order', 'Umum', '.order', '.order', 'Grup ni AI saja — command ni redirect ke menu AI (takde jualan kat sini).'],
   ['promo', 'Umum', '.promo', '.promo', 'Grup ni AI saja — command ni redirect ke menu AI.'],
   ['admin', 'Umum', '.admin', '.admin', 'Grup ni AI saja — command ni redirect ke menu AI.'],
