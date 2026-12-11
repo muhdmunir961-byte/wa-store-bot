@@ -164,8 +164,23 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
           }
           const audioFile = ans.audio ? museBridge.resolveAnswerFile(ans.audio) : null;
           if (audioFile) {
+            // Voice note WA mesti ogg/opus — mp3 ptt kadang "audio isn't
+            // available" di client. Transcode dulu kalau bukan .ogg.
+            let sendFile = audioFile;
+            if (!/\.ogg$/i.test(audioFile)) {
+              const oggFile = audioFile.replace(/\.[^.]+$/, '') + '.ogg';
+              try {
+                require('child_process').execFileSync('ffmpeg',
+                  ['-y', '-v', 'error', '-i', audioFile, '-c:a', 'libopus', '-b:a', '32k', oggFile],
+                  { timeout: 30000 });
+                if (fs.existsSync(oggFile)) sendFile = oggFile;
+              } catch {}
+            }
+            const isOgg = /\.ogg$/i.test(sendFile);
             await sock.sendMessage(from, {
-              audio: fs.readFileSync(audioFile), mimetype: 'audio/mpeg', ptt: true,
+              audio: fs.readFileSync(sendFile),
+              mimetype: isOgg ? 'audio/ogg; codecs=opus' : 'audio/mpeg',
+              ptt: true,
             }, { quoted: msg });
           }
           return true;
