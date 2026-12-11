@@ -99,12 +99,39 @@ async function renderReplyCard({ intro, schema, hasil, closing, imagePath, fileN
     y += panelH + 30;
   }
   if (hasil) para(hasil);
-  if (imagePath && fs.existsSync(imagePath)) {
-    const imgH = 620;
-    const b64 = fs.readFileSync(imagePath).toString('base64');
-    els.push(`<clipPath id="imgclip"><rect x="${PAD}" y="${y}" width="${W - PAD * 2}" height="${imgH}" rx="16"/></clipPath>`);
-    els.push(`<image x="${PAD}" y="${y}" width="${W - PAD * 2}" height="${imgH}" preserveAspectRatio="xMidYMid slice" clip-path="url(#imgclip)" href="data:image/png;base64,${b64}"/>`);
-    y += imgH + 24;
+  if (imagePath) {
+    // Punca bug .live 2026-12-11: screenshot JPEG di-embed sebagai
+    // data:image/png — librsvg tolak senyap, kad nampak kosong. Jadi
+    // normalize SEMUA imej ke JPEG sebenar dulu + sahkan metadata.
+    // Gagal = tulis amaran dalam kad, bukan senyap.
+    let prepared = null;
+    let imgError = '';
+    try {
+      if (!fs.existsSync(imagePath)) throw new Error('fail imej tiada');
+      const meta = await sharp(imagePath).metadata();
+      if (!meta.width || !meta.height) throw new Error('imej tak sah');
+      const buf = await sharp(imagePath)
+        .rotate()
+        .resize({ width: W - PAD * 2, withoutEnlargement: false })
+        .jpeg({ quality: 82 })
+        .toBuffer();
+      const outMeta = await sharp(buf).metadata();
+      prepared = { b64: buf.toString('base64'), w: outMeta.width, h: outMeta.height };
+    } catch (e) {
+      imgError = e.message || 'imej gagal dibaca';
+    }
+    if (prepared) {
+      const imgW = W - PAD * 2;
+      // Ikut nisbah asal (screenshot portrait nampak besar), cap 1100px.
+      const imgH = Math.max(320, Math.min(1100, Math.round(imgW * prepared.h / prepared.w)));
+      els.push(`<clipPath id="imgclip"><rect x="${PAD}" y="${y}" width="${imgW}" height="${imgH}" rx="16"/></clipPath>`);
+      els.push(`<image x="${PAD}" y="${y}" width="${imgW}" height="${imgH}" preserveAspectRatio="xMidYMin slice" clip-path="url(#imgclip)" href="data:image/jpeg;base64,${prepared.b64}"/>`);
+      y += imgH + 24;
+    } else {
+      els.push(`<rect x="${PAD}" y="${y}" width="${W - PAD * 2}" height="84" rx="14" fill="${COL.panel}"/>`);
+      text(`⚠️ Gambar gagal dipapar: ${imgError}`.slice(0, 58), y + 52, 24, '#ffa657');
+      y += 84 + 24;
+    }
   }
   if (fileName) {
     const ext = (fileName.split('.').pop() || 'FILE').toUpperCase().slice(0, 4);

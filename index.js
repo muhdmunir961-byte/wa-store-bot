@@ -74,7 +74,7 @@ async function sendLiveCard(sock, from, msg, snap, lang) {
     type: 'bundle',
     intro: `${T.open}: ${snap.title}`,
     schema: { live: snap.title, url: snap.url, elemen: snap.elements.length, screenshot: snap.shot ? 'ada' : 'gagal', ...(snap.notes.length ? { gate: snap.notes.join('+') } : {}) },
-    hasil: `${T.elems}:\n${lines}${snap.notes.length ? '\n\n⚠️ ' + T.gate : ''}`,
+    hasil: `${T.elems}:\n${lines}${snap.notes.length ? '\n\n⚠️ ' + T.gate : ''}${snap.shot ? '' : `\n\n⚠️ Screenshot gagal: ${snap.shotError || 'tidak diketahui'} — cuba .refresh`}`,
     closing: T.closing,
     image: shotFile ? { filePath: shotFile } : undefined,
     sources: [{ title: snap.title, url: snap.url }],

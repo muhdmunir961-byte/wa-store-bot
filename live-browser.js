@@ -165,18 +165,19 @@ async function detectGate(page) {
 
 async function snapshot(s) {
   const page = s.page;
+  let shotError = '';
   const [title, elements, gate, shot] = await Promise.all([
     page.title().catch(() => ''),
     collectElements(page),
     detectGate(page),
-    page.screenshot({ type: 'jpeg', quality: 65 }).catch(() => null),
+    page.screenshot({ type: 'jpeg', quality: 65 }).catch((e) => { shotError = e.message || 'screenshot gagal'; return null; }),
   ]);
   s.elements = elements;
   const notes = [];
   if (gate.captcha) notes.push('captcha');
   if (gate.hasPassword) notes.push('login');
   if (gate.paywall) notes.push('paywall');
-  return { title: title || page.url(), url: page.url(), elements, notes, shot: shot ? Buffer.from(shot) : null };
+  return { title: title || page.url(), url: page.url(), elements, notes, shot: shot ? Buffer.from(shot) : null, shotError };
 }
 
 function getSession(from, sender) {
