@@ -65,6 +65,12 @@ function normalizeAnswer(answer) {
       if (typeof answer[f] === 'string') out[f] = answer[f];
     }
     if (answer.schema && typeof answer.schema === 'object') out.schema = answer.schema;
+    if (Array.isArray(answer.sources)) {
+      out.sources = answer.sources
+        .filter((s) => s && typeof s.url === 'string')
+        .map((s) => ({ title: String(s.title || s.url), url: s.url }))
+        .slice(0, 7);
+    }
   }
   // bundle: teks + gambar + fail dalam maks 2 bubble (caption gambar bawa teks)
   if (type === 'bundle') {

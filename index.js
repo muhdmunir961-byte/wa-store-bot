@@ -109,6 +109,7 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
             imagePath: imgFile,
             fileName: ans.file ? (ans.file.filename || path.basename(ans.file.filePath || '')) : null,
             fileSize: docFile ? `${Math.max(1, Math.round(fs.statSync(docFile).size / 1024))} kB` : '',
+            sources: ans.sources,
           });
           // Butang bawah kad: copy schema / gambar asal / teks penuh —
           // kad gambar tak boleh copy, jadi kandungan sebenar tetap boleh capai.
@@ -117,11 +118,12 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
           const schemaText = ans.schema ? JSON.stringify(ans.schema, null, 2) : '';
           const fullText = [ans.intro, schemaText ? '```\n' + schemaText + '\n```' : '', ans.hasil, ans.closing]
             .filter(Boolean).join('\n\n');
-          RC.setCardSession(senderJid, { fullText, imagePath: imgFile });
+          RC.setCardSession(senderJid, { fullText, imagePath: imgFile, sources: ans.sources || [] });
           const cardButtons = [];
           if (schemaText) cardButtons.push({ copyText: schemaText, displayText: '📋 Copy schema' });
           if (imgFile) cardButtons.push({ id: 'card-img', displayText: '🖼 Gambar asal' });
           cardButtons.push({ id: 'card-text', displayText: '📄 Teks penuh' });
+          if (ans.sources && ans.sources.length) cardButtons.push({ id: 'card-sources', displayText: '🔗 Sumber' });
           try {
             await require('./buttons').sendImageButtons(sock, from, {
               imageBuffer: card,
@@ -574,6 +576,16 @@ async function start() {
           await sendSchemaImage(CM.fiturObj(['semua', String(view.page + 1)]), CM.allText(view.page + 1));
         } else {
           await sendSchemaImage(CM.fiturObj([]), CM.menuText());
+        }
+        return;
+      }
+      if (btnId === 'card-sources') {
+        const s = require('./reply-card').getCardSession(sender);
+        if (!s || !s.sources || !s.sources.length) {
+          await sock.sendMessage(from, { text: 'Sesi kad dah tamat (10 minit). Minta semula dengan .ai.' }, { quoted: msg });
+        } else {
+          const list = s.sources.map((x, i) => `${i + 1}. ${x.title}\n${x.url}`).join('\n\n');
+          await sock.sendMessage(from, { text: `🔗 Sources\n\n${list}` }, { quoted: msg });
         }
         return;
       }

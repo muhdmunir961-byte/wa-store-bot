@@ -73,7 +73,7 @@ function schemaLines(obj) {
 
 // {intro, schema, hasil, closing, imagePath, fileName, fileSize}
 // -> Buffer PNG kad penuh.
-async function renderReplyCard({ intro, schema, hasil, closing, imagePath, fileName, fileSize }) {
+async function renderReplyCard({ intro, schema, hasil, closing, imagePath, fileName, fileSize, sources }) {
   const W = 900;
   const PAD = 36;
   const els = [];
@@ -116,6 +116,25 @@ async function renderReplyCard({ intro, schema, hasil, closing, imagePath, fileN
     y += 84 + 34;
   }
   if (closing) para(closing, 38);
+  if (Array.isArray(sources) && sources.length) {
+    y += 6;
+    els.push(`<line x1="${PAD}" y1="${y}" x2="${W - PAD}" y2="${y}" stroke="#30363d" stroke-width="1"/>`);
+    y += 18;
+    text('Sources', y + 24, 24, COL.txt, 'bold');
+    y += 44;
+    for (const s of sources.slice(0, 7)) {
+      const title = String(s.title || s.url || '');
+      const domain = (() => { try { return new URL(s.url).hostname; } catch { return ''; } })();
+      els.push(`<circle cx="${PAD + 16}" cy="${y + 16}" r="15" fill="none" stroke="${COL.muted}" stroke-width="2"/>`);
+      els.push(`<ellipse cx="${PAD + 16}" cy="${y + 16}" rx="7" ry="15" fill="none" stroke="${COL.muted}" stroke-width="1.5"/>`);
+      els.push(`<line x1="${PAD + 1}" y1="${y + 16}" x2="${PAD + 31}" y2="${y + 16}" stroke="${COL.muted}" stroke-width="1.5"/>`);
+      const t = title.length > 52 ? title.slice(0, 51) + '…' : title;
+      els.push(`<text x="${PAD + 48}" y="${y + 16}" font-family="DejaVu Sans" font-size="23" fill="${COL.txt}">${esc(t)}</text>`);
+      if (domain) els.push(`<text x="${PAD + 48}" y="${y + 42}" font-family="DejaVu Sans" font-size="20" fill="${COL.muted}">${esc(domain)}</text>`);
+      y += 58;
+    }
+    y += 4;
+  }
 
   const H = y + PAD - 10;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">`

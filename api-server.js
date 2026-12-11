@@ -105,18 +105,20 @@ function createServer() {
           const schemaText = c.schema ? JSON.stringify(c.schema, null, 2) : '';
           const fullText = [c.intro, schemaText ? '```\n' + schemaText + '\n```' : '', c.hasil, c.closing]
             .filter(Boolean).join('\n\n');
-          RC.setCardSession(b.target, { fullText, imagePath: c.imagePath || null });
+          RC.setCardSession(b.target, { fullText, imagePath: c.imagePath || null, sources: c.sources || [] });
           const card = await RC.renderReplyCard({
             intro: c.intro, schema: c.schema, hasil: c.hasil, closing: c.closing,
             imagePath: c.imagePath || null,
             fileName: c.fileName || (c.filePath ? path.basename(c.filePath) : null),
             fileSize: c.filePath && fs.existsSync(c.filePath)
               ? `${Math.max(1, Math.round(fs.statSync(c.filePath).size / 1024))} kB` : '',
+            sources: c.sources,
           });
           const buttons = [];
           if (schemaText) buttons.push({ copyText: schemaText, displayText: '📋 Copy schema' });
           if (c.imagePath) buttons.push({ id: 'card-img', displayText: '🖼 Gambar asal' });
           buttons.push({ id: 'card-text', displayText: '📄 Teks penuh' });
+          if (c.sources && c.sources.length) buttons.push({ id: 'card-sources', displayText: '🔗 Sumber' });
           await kirimButang(b.target, ' ', buttons, b.footer, { imageBuffer: card });
           if (c.filePath) {
             await kirimMedia(b.target, { filePath: c.filePath, caption: c.fileCaption || '', type: 'file', filename: c.fileName });
