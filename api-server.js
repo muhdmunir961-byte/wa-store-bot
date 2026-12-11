@@ -114,11 +114,22 @@ function createServer() {
               ? `${Math.max(1, Math.round(fs.statSync(c.filePath).size / 1024))} kB` : '',
             sources: c.sources,
           });
-          const buttons = [];
+          const detailSections = [];
+          if (c.sources && c.sources.length) {
+            detailSections.push({
+              title: 'Sources',
+              rows: c.sources.map((s, i) => ({
+                id: `src:${i}`,
+                title: String(s.title).slice(0, 60),
+                description: (() => { try { return new URL(s.url).hostname; } catch { return ''; } })(),
+              })),
+            });
+          }
+          const contentRows = [{ id: 'card-text', title: '📄 Teks penuh', description: 'Versi teks + code block, boleh copy' }];
+          if (c.imagePath) contentRows.push({ id: 'card-img', title: '🖼 Gambar asal', description: 'Media asal full size' });
+          detailSections.push({ title: 'Kandungan', rows: contentRows });
+          const buttons = [{ sections: detailSections, displayText: '🔍 See details' }];
           if (schemaText) buttons.push({ copyText: schemaText, displayText: '📋 Copy schema' });
-          if (c.imagePath) buttons.push({ id: 'card-img', displayText: '🖼 Gambar asal' });
-          buttons.push({ id: 'card-text', displayText: '📄 Teks penuh' });
-          if (c.sources && c.sources.length) buttons.push({ id: 'card-sources', displayText: '🔗 Sumber' });
           await kirimButang(b.target, ' ', buttons, b.footer, { imageBuffer: card });
           if (c.filePath) {
             await kirimMedia(b.target, { filePath: c.filePath, caption: c.fileCaption || '', type: 'file', filename: c.fileName });

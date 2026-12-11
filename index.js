@@ -119,11 +119,26 @@ async function deliverBridgeAnswer(sock, from, msg, ans) {
           const fullText = [ans.intro, schemaText ? '```\n' + schemaText + '\n```' : '', ans.hasil, ans.closing]
             .filter(Boolean).join('\n\n');
           RC.setCardSession(senderJid, { fullText, imagePath: imgFile, sources: ans.sources || [] });
-          const cardButtons = [];
+          // Popup panel "See details" (single_select bottom sheet, gaya
+          // Sources panel Muse — Munn 2026-12-11): sources + kandungan.
+          const detailSections = [];
+          if (ans.sources && ans.sources.length) {
+            detailSections.push({
+              title: 'Sources',
+              rows: ans.sources.map((s, i) => ({
+                id: `src:${i}`,
+                title: String(s.title).slice(0, 60),
+                description: (() => { try { return new URL(s.url).hostname; } catch { return ''; } })(),
+              })),
+            });
+          }
+          const contentRows = [{ id: 'card-text', title: '📄 Teks penuh', description: 'Versi teks + code block, boleh copy' }];
+          if (imgFile) contentRows.push({ id: 'card-img', title: '🖼 Gambar asal', description: 'Media asal full size' });
+          detailSections.push({ title: 'Kandungan', rows: contentRows });
+          const cardButtons = [
+            { sections: detailSections, displayText: '🔍 See details' },
+          ];
           if (schemaText) cardButtons.push({ copyText: schemaText, displayText: '📋 Copy schema' });
-          if (imgFile) cardButtons.push({ id: 'card-img', displayText: '🖼 Gambar asal' });
-          cardButtons.push({ id: 'card-text', displayText: '📄 Teks penuh' });
-          if (ans.sources && ans.sources.length) cardButtons.push({ id: 'card-sources', displayText: '🔗 Sumber' });
           try {
             await require('./buttons').sendImageButtons(sock, from, {
               imageBuffer: card,
@@ -576,6 +591,16 @@ async function start() {
           await sendSchemaImage(CM.fiturObj(['semua', String(view.page + 1)]), CM.allText(view.page + 1));
         } else {
           await sendSchemaImage(CM.fiturObj([]), CM.menuText());
+        }
+        return;
+      }
+      if (btnId.startsWith('src:')) {
+        const s = require('./reply-card').getCardSession(sender);
+        const item = s && s.sources && s.sources[Number(btnId.slice(4))];
+        if (!item) {
+          await sock.sendMessage(from, { text: 'Sesi kad dah tamat (10 minit). Minta semula dengan .ai.' }, { quoted: msg });
+        } else {
+          await sock.sendMessage(from, { text: `🔗 ${item.title}\n${item.url}` }, { quoted: msg });
         }
         return;
       }
