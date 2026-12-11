@@ -1322,7 +1322,11 @@ async function start() {
         }
         let groupName = '';
         try { const meta = await sock.groupMetadata(from); groupName = meta.subject || ''; } catch {}
-        const handled = await X.handleExtra(sock, from, msg, cmd, args, { reply, sender, senderName: sender, isOwner, imageBuffer, imageMime, groupName });
+        let videoBuffer = null;
+        if (videoMsg && cmd === 'sticker') {
+          try { videoBuffer = await downloadMediaMessage(msg, 'buffer', {}, { logger: pino({ level: 'silent' }) }); } catch {}
+        }
+        const handled = await X.handleExtra(sock, from, msg, cmd, args, { reply, sender, senderName: sender, isOwner, imageBuffer, imageMime, videoBuffer, groupName });
         if (handled) return;
       }
 

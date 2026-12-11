@@ -335,11 +335,54 @@ async function handleExtra(sock, from, msg, cmd, args, ctx) {
     return true;
   }
   if (cmd === 'sticker') {
-    const buf = ctx.imageBuffer;
-    if (!buf) { await reply('Guna: hantar gambar dengan caption .sticker, atau reply gambar dengan .sticker'); return true; }
+    const sharp = require('sharp');
+    const toSticker = (buf) => sharp(buf)
+      .resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .webp().toBuffer();
     try {
-      const sharp = require('sharp');
-      const webp = await sharp(buf).resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } }).webp().toBuffer();
+      // .sticker audio <teks> — sticker teks + voice note (WA takde sticker
+      // ber-audio native; ni pasangan sticker + voice sekali hantar).
+      if ((args[0] || '').toLowerCase() === 'audio') {
+        const text = args.slice(1).join(' ').trim().slice(0, 120);
+        if (!text && !ctx.imageBuffer) { await reply('Guna: .sticker audio <teks>\nContoh: .sticker audio hai semua'); return true; }
+        const label = text || '🔊';
+        const esc = label.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+        const svg = `<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg"><rect width="512" height="512" rx="64" fill="#7c3aed"/><text x="256" y="240" font-size="72" text-anchor="middle">🔊</text><text x="256" y="340" font-family="sans-serif" font-size="44" font-weight="bold" fill="#ffffff" text-anchor="middle">${esc}</text></svg>`;
+        const webp = ctx.imageBuffer ? await toSticker(ctx.imageBuffer) : await sharp(Buffer.from(svg)).webp().toBuffer();
+        await sock.sendMessage(from, { sticker: webp }, { quoted: msg });
+        if (text) {
+          const buf = await X2.getTts(text, 'id');
+          await sock.sendMessage(from, { audio: buf, mimetype: 'audio/mpeg', ptt: true }, { quoted: msg });
+        }
+        return true;
+      }
+      // Video/GIF caption .sticker — sticker animasi (animated webp).
+      if (ctx.videoBuffer) {
+        const tmpIn = path.join(DATA, `sticker-in-${Date.now()}.mp4`);
+        const tmpOut = path.join(DATA, `sticker-out-${Date.now()}.webp`);
+        fs.writeFileSync(tmpIn, ctx.videoBuffer);
+        require('child_process').execFileSync('ffmpeg',
+          ['-y', '-v', 'error', '-t', '6', '-i', tmpIn,
+           '-vf', 'fps=12,scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=0x00000000',
+           '-c:v', 'libwebp', '-loop', '0', '-q:v', '60', tmpOut],
+          { timeout: 60000 });
+        const webp = fs.readFileSync(tmpOut);
+        fs.unlinkSync(tmpIn); fs.unlinkSync(tmpOut);
+        await sock.sendMessage(from, { sticker: webp }, { quoted: msg });
+        return true;
+      }
+      // .sticker <teks> — sticker teks.
+      const text = args.join(' ').trim().slice(0, 60);
+      if (!ctx.imageBuffer && text) {
+        const esc = text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+        const svg = `<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg"><rect width="512" height="512" rx="64" fill="#111827"/><text x="256" y="276" font-family="sans-serif" font-size="52" font-weight="bold" fill="#ffffff" text-anchor="middle">${esc}</text></svg>`;
+        const webp = await sharp(Buffer.from(svg)).webp().toBuffer();
+        await sock.sendMessage(from, { sticker: webp }, { quoted: msg });
+        return true;
+      }
+      const buf = ctx.imageBuffer;
+      if (!buf) { await reply('Guna:\n- gambar caption .sticker\n- reply gambar .sticker\n- .sticker <teks>\n- video/GIF caption .sticker (animasi)\n- .sticker audio <teks> (sticker + voice)'); return true; }
+      const webp = await toSticker(buf);
       await sock.sendMessage(from, { sticker: webp }, { quoted: msg });
     } catch (e) { await reply(`sticker gagal: ${e.message}`); }
     return true;
